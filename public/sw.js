@@ -1,4 +1,4 @@
-const APP_CACHE = "rajkot-bus-next-v5";
+const APP_CACHE = "rajkot-bus-next-v6";
 const TILE_CACHE = "rajkot-bus-tiles-v1";
 const MAX_TILE_ENTRIES = 240;
 

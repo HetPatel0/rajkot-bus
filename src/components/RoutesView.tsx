@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Map as MapIcon, Search } from "lucide-react";
+import { trackRouteView } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
 import {
   buildAbsoluteUrl,
@@ -65,6 +66,10 @@ export function RoutesView({
   }, [dataset, query, filter]);
 
   const activeRoute = selectedRouteIdx !== null ? dataset.routes[selectedRouteIdx] : null;
+  useEffect(() => {
+    if (!activeRoute) return;
+    trackRouteView({ short: activeRoute.short, type: activeRoute.type });
+  }, [activeRoute]);
   const activePattern = useMemo(
     () => (activeRoute ? getMainPattern(dataset, activeRoute, selectedDirection) : null),
     [dataset, activeRoute, selectedDirection]

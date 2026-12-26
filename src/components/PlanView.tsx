@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
   ArrowRight,
@@ -16,6 +16,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
+import { cancelPendingTripSearch, trackTripSearch } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
 import {
   buildAbsoluteUrl,
@@ -124,6 +125,23 @@ export function PlanView({
     }
     return planJourneys(dataset, fromStop.idx, toStop.idx, targetMin, 12, opts);
   }, [dataset, fromStop, toStop, timeMode, targetMin, nowMin, modeFilter, sortMode]);
+
+  useEffect(() => {
+    if (!fromStop || !toStop) {
+      cancelPendingTripSearch();
+      return;
+    }
+    trackTripSearch({
+      from: fromStop.name,
+      to: toStop.name,
+      mode: timeMode,
+      filter: modeFilter,
+      sort: sortMode,
+      resultCount: itineraries.length,
+      hasTwoTransfer: itineraries.some((it) => it.legs.length >= 3),
+    });
+    return () => cancelPendingTripSearch();
+  }, [fromStop, toStop, timeMode, modeFilter, sortMode, itineraries]);
 
   const serviceWindow = useMemo(() => {
     if (!fromStop || !toStop) return null;
@@ -735,7 +753,9 @@ export function PlanView({
                           {it.kind === "transfer" && (
                             <span className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-ink">
                               <Repeat className="h-3 w-3" />
-                              {t.transferWait(it.transferWaitMin)}
+                              {it.legs.length > 2
+                                ? t.transfersWait(it.legs.length - 1, it.transferWaitMin)
+                                : t.transferWait(it.transferWaitMin)}
                             </span>
                           )}
                           {isLastBus && (
@@ -867,36 +887,61 @@ export function PlanView({
                           {it.legs.map((leg, i) => {
                             const sFrom = dataset.stops[leg.fromStopIdx];
                             const sTo = dataset.stops[leg.toStopIdx];
+                            const nextLeg = it.legs[i + 1];
+                            const xferWait = nextLeg ? nextLeg.depMin - leg.arrMin : 0;
                             return (
-                              <div
-                                key={i}
-                                className="flex items-start justify-between gap-3 text-[12.5px]"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-medium text-ink">
-                                    <button
-                                      type="button"
-                                      onClick={() => onOpenStop(sFrom.idx)}
-                                      className="hover:underline"
-                                    >
-                                      {localizeStopName(sFrom.name, lang)}
-                                    </button>
-                                    <span className="mx-1 text-faint">→</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => onOpenStop(sTo.idx)}
-                                      className="hover:underline"
-                                    >
-                                      {localizeStopName(sTo.name, lang)}
-                                    </button>
+                              <div key={i} className="space-y-2.5">
+                                <div className="flex items-start justify-between gap-3 text-[12.5px]">
+                                  <div className="flex min-w-0 items-start gap-2">
+                                    {it.legs.length > 1 && (
+                                      <span className="mt-0.5 shrink-0">
+                                        <RouteBadge
+                                          short={leg.route.short}
+                                          type={leg.route.type}
+                                          size="sm"
+                                        />
+                                      </span>
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="font-medium text-ink">
+                                        <button
+                                          type="button"
+                                          onClick={() => onOpenStop(sFrom.idx)}
+                                          className="hover:underline"
+                                        >
+                                          {localizeStopName(sFrom.name, lang)}
+                                        </button>
+                                        <span className="mx-1 text-faint">→</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => onOpenStop(sTo.idx)}
+                                          className="hover:underline"
+                                        >
+                                          {localizeStopName(sTo.name, lang)}
+                                        </button>
+                                      </div>
+                                      <div className="mt-0.5 text-[11.5px] text-muted">
+                                        {t.stopsCount(leg.stopsCount)} · {localizeStopName(leg.headsign, lang)}
+                                      </div>
+                                    </div>
                                   </div>
-                                  <div className="mt-0.5 text-[11.5px] text-muted">
-                                    {t.stopsCount(leg.stopsCount)} · {localizeStopName(leg.headsign, lang)}
-                                  </div>
+                                  <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
+                                    {formatMinutes(leg.depMin)}
+                                  </span>
                                 </div>
-                                <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
-                                  {formatMinutes(leg.depMin)}
-                                </span>
+                                {nextLeg && (
+                                  <div className="flex items-center justify-between gap-3 rounded-md border border-amber-ink/15 bg-amber-soft/70 px-2.5 py-1.5 text-[11.5px] text-amber-ink">
+                                    <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
+                                      <Repeat className="h-3 w-3 shrink-0" strokeWidth={1.85} />
+                                      <span className="truncate">
+                                        {t.transferAtWait(localizeStopName(sTo.name, lang), xferWait)}
+                                      </span>
+                                    </span>
+                                    <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                                      {formatMinutes(leg.arrMin)}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             );
                           })}

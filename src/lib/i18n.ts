@@ -82,6 +82,8 @@ export interface Messages {
     optionsCount: (count: number) => string;
     nextDay: string;
     transferWait: (min: number) => string;
+    transfersWait: (count: number, min: number) => string;
+    transferAtWait: (stopName: string, min: number) => string;
     durationMin: (min: number) => string;
     tomorrow: string;
     leaveByPrefix: string;
@@ -184,6 +186,9 @@ export interface Messages {
     youAreHere: string;
     walkToStopPopup: (min: number, dist: string) => string;
     walkToBoardPopup: (min: number, dist: string, stopName: string) => string;
+    brtsCorridorAria: string;
+    brtsCorridorTitle: string;
+    brtsCorridorCaption: (stops: number) => string;
   };
   install: {
     title: string;
@@ -291,13 +296,15 @@ const en: Messages = {
     commonTrips: "Common trips",
     busiestStops: "Busiest stops",
     busesPerDay: "buses / day",
-    noRouteTitle: "No direct or 1-transfer route found",
+    noRouteTitle: "No route found (up to 2 transfers)",
     noRouteBody: "Try a major hub nearby such as Trikon Baug or Madhapar Chowk.",
     noArriveByTitle: "No bus arrives before this time",
     noArriveByBody: (time) => `No scheduled trip reaches your destination by ${time}. Try a later time.`,
     optionsCount: (count) => `${count} option${count === 1 ? "" : "s"}`,
     nextDay: "Next day",
     transferWait: (min) => `${min}m wait`,
+    transfersWait: (count, min) => `${count} transfers · ${min}m wait`,
+    transferAtWait: (stopName, min) => `Transfer at ${stopName} · ${min}m wait`,
     durationMin: (min) => `${min} min`,
     tomorrow: "Tomorrow",
     leaveByPrefix: "Catch",
@@ -406,6 +413,9 @@ const en: Messages = {
     youAreHere: "You are here",
     walkToStopPopup: (min, dist) => `~${min} min walk (${dist}) from you`,
     walkToBoardPopup: (min, dist, stopName) => `Walk ${min} min (${dist}) to ${stopName}`,
+    brtsCorridorAria: "Toggle full BRTS corridor map",
+    brtsCorridorTitle: "Show full BRTS corridor (B1 & B2)",
+    brtsCorridorCaption: (stops) => `BRTS corridor · B1 & B2 (${stops} stops)`,
   },
   install: {
     title: "Install Rajkot Bus",
@@ -514,13 +524,15 @@ const gu: Messages = {
     commonTrips: "સામાન્ય મુસાફરી",
     busiestStops: "સૌથી વ્યસ્ત સ્ટોપ",
     busesPerDay: "બસ / દિવસ",
-    noRouteTitle: "કોઈ સીધી કે 1-બદલી વાળી બસ મળી નથી",
+    noRouteTitle: "કોઈ રૂટ મળ્યો નથી (2-બદલી સુધી)",
     noRouteBody: "નજીકના મુખ્ય સ્ટોપ જેમ કે ત્રિકોણ બાગ અથવા માધાપર ચોક થી પ્રયત્ન કરો.",
     noArriveByTitle: "આ સમય પહેલાં કોઈ બસ પહોંચતી નથી",
     noArriveByBody: (time) => `${time} સુધીમાં પહોંચે તેવી કોઈ બસ મળી નથી. મોડો સમય પસંદ કરો.`,
     optionsCount: (count) => `${count} ${count === 1 ? "વિકલ્પ" : "વિકલ્પો"}`,
     nextDay: "બીજા દિવસે",
     transferWait: (min) => `${min} મિ. રાહ`,
+    transfersWait: (count, min) => `${count}-બદલી · ${min} મિ. રાહ`,
+    transferAtWait: (stopName, min) => `${stopName} પર બદલી · ${min} મિ. રાહ`,
     durationMin: (min) => `${min} મિનિટ`,
     tomorrow: "આવતીકાલે",
     leaveByPrefix: "પકડો",
@@ -631,6 +643,9 @@ const gu: Messages = {
     youAreHere: "તમે અહીં છો",
     walkToStopPopup: (min, dist) => `તમારાથી ~${min} મિ. ચાલવું (${dist})`,
     walkToBoardPopup: (min, dist, stopName) => `${stopName} સુધી ${min} મિ. ચાલો (${dist})`,
+    brtsCorridorAria: "આખો BRTS કોરિડોર નકશા પર બતાવો",
+    brtsCorridorTitle: "આખો BRTS કોરિડોર બતાવો (B1 અને B2)",
+    brtsCorridorCaption: (stops) => `BRTS કોરિડોર · B1 અને B2 (${stops} સ્ટોપ)`,
   },
   install: {
     title: "Rajkot Bus ઇન્સ્ટોલ કરો",

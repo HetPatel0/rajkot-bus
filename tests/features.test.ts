@@ -3,6 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
+  _configureAnalyticsForTest,
+  trackRouteView,
+  trackStopView,
+  trackTripSearch,
+} from "../src/lib/analytics";
+import {
+  MAX_TRANSFER_WAIT_MIN,
+  MIN_TRANSFER_WAIT_MIN,
   estimateWalkMinutes,
   getJourneyServiceWindow,
   haversineMeters,
@@ -258,5 +266,217 @@ test("walk-to-nearby-stop metadata respects walk speed, bounds, and timing", () 
   const arrive = planJourneysArriveBy(ds, uni.idx, aiims.idx, 15 * 60, 10, 10 * 60);
   for (const it of arrive) {
     assert.ok(it.arrMin + (it.walkTo?.minutes ?? 0) <= 15 * 60);
+  }
+});
+
+test("2-transfer fallback connects real pairs strictly when direct/1-transfer return 0", () => {
+  const twoTransferPairs: Array<[string, string]> = [
+    ["Khadherigam Cross Road", "Hansarajnagar"],
+    ["Kangsiyali Patiya", "Champak Nagar - Pani No Dhodo"],
+    ["Maarutinagar", "Sankalp Siddh Park"],
+    ["Rameshwar Park/Asopalav Park", "Gautam Nagar"],
+  ];
+
+  const assertValidTwoTransfer = (it: ReturnType<typeof planJourneys>[number]) => {
+    assert.equal(it.kind, "transfer");
+    assert.equal(it.legs.length, 3);
+    const routeIds = new Set(it.legs.map((l) => l.routeIdx));
+    assert.equal(routeIds.size, 3, "expected no duplicate routes across 3 legs");
+    assert.equal(
+      it.totalStops,
+      it.legs.reduce((sum, l) => sum + l.stopsCount, 0)
+    );
+    let totalGap = 0;
+    for (let i = 0; i < it.legs.length - 1; i++) {
+      const gap = it.legs[i + 1].depMin - it.legs[i].arrMin;
+      assert.ok(
+        gap >= MIN_TRANSFER_WAIT_MIN && gap <= MAX_TRANSFER_WAIT_MIN,
+        `expected transfer gap ${gap} in [${MIN_TRANSFER_WAIT_MIN}, ${MAX_TRANSFER_WAIT_MIN}]`
+      );
+      totalGap += gap;
+    }
+    assert.equal(it.transferWaitMin, totalGap);
+    assert.equal(it.transferStopIdx, it.legs[0].toStopIdx);
+  };
+
+  for (const [fromName, toName] of twoTransferPairs) {
+    const from = resolveStopParam(ds, fromName)!;
+    const to = resolveStopParam(ds, toName)!;
+    assert.ok(from && to, `missing stop for ${fromName} -> ${toName}`);
+
+    // mode === "direct" skips both 1- and 2-transfer search
+    assert.equal(
+      planJourneys(ds, from.idx, to.idx, 10 * 60, 12, { mode: "direct" }).length,
+      0,
+      `expected no direct path for ${fromName} -> ${toName}`
+    );
+    assert.equal(
+      planJourneysArriveBy(ds, from.idx, to.idx, 18 * 60, 12, 10 * 60, { mode: "direct" }).length,
+      0
+    );
+
+    const departResults = planJourneys(ds, from.idx, to.idx, 10 * 60, 12);
+    assert.ok(departResults.length > 0, `expected 2-transfer options for ${fromName} -> ${toName}`);
+    for (const it of departResults) assertValidTwoTransfer(it);
+
+    const arriveResults = planJourneysArriveBy(ds, from.idx, to.idx, 18 * 60, 12, 10 * 60);
+    assert.ok(arriveResults.length > 0, `expected arrive-by 2-transfer options for ${fromName} -> ${toName}`);
+    for (const it of arriveResults) {
+      assert.ok(it.arrMin + (it.walkTo?.minutes ?? 0) <= 18 * 60);
+      assertValidTwoTransfer(it);
+    }
+
+    // Service window resolves via 2-transfer fallback too
+    const win = getJourneyServiceWindow(ds, from.idx, to.idx, 10 * 60);
+    assert.ok(win, `expected service window for ${fromName} -> ${toName}`);
+    assert.ok(win.firstDepMin <= win.lastDepMin);
+    assert.equal(win.isTransferOnly, true);
+
+    // mode === "brts" stays empty for non-BRTS 2-transfer pairs
+    assert.equal(
+      planJourneys(ds, from.idx, to.idx, 10 * 60, 12, { mode: "brts" }).length,
+      0
+    );
+  }
+
+  // Late-night search on Maarutinagar -> Sankalp Siddh Park wraps cleanly to next day
+  const maaruti = resolveStopParam(ds, "Maarutinagar")!;
+  const sankalp = resolveStopParam(ds, "Sankalp Siddh Park")!;
+  const nextDayRes = planJourneys(ds, maaruti.idx, sankalp.idx, 23 * 60 + 30, 5);
+  assert.ok(nextDayRes.length > 0);
+  assert.equal(nextDayRes[0].nextDay, true);
+  assertValidTwoTransfer(nextDayRes[0]);
+
+  // Share text mentions 2 transfers in both EN and GU
+  const enShare = buildTripShareText({
+    from: maaruti,
+    to: sankalp,
+    itinerary: nextDayRes[0],
+    timeMode: "now",
+    targetMin: 23 * 60 + 30,
+    url: "https://rajkot-bus.vercel.app/",
+    lang: "en",
+  });
+  const guShare = buildTripShareText({
+    from: maaruti,
+    to: sankalp,
+    itinerary: nextDayRes[0],
+    timeMode: "now",
+    targetMin: 23 * 60 + 30,
+    url: "https://rajkot-bus.vercel.app/",
+    lang: "gu",
+  });
+  assert.ok(enShare.includes("2 transfers"));
+  assert.ok(guShare.includes("2-બદલી"));
+
+  // Pairs with direct/1-transfer results never invoke 2-transfer fallback
+  const tb = resolveStopParam(ds, "Trikon Baug")!;
+  const aiims = resolveStopParam(ds, "Aiims Hospital")!;
+  const normal = planJourneys(ds, tb.idx, aiims.idx, 10 * 60, 12);
+  assert.ok(normal.length > 0);
+  assert.ok(normal.every((it) => it.legs.length <= 2));
+
+  const madhapar = resolveStopParam(ds, "Madhapar Chowk")!;
+  const gondal = resolveStopParam(ds, "Gondal Chowk (Brts)")!;
+  const brts = planJourneys(ds, madhapar.idx, gondal.idx, 10 * 60, 12);
+  assert.ok(brts.length > 0);
+  assert.ok(brts.every((it) => it.legs.length <= 2));
+});
+
+test("analytics helper safely no-ops outside browser and dedupes/swallows errors", () => {
+  // Outside browser (no window): must never throw
+  assert.equal(typeof (globalThis as { window?: unknown }).window, "undefined");
+  _configureAnalyticsForTest(() => {
+    throw new Error("should not be called without window");
+  });
+  assert.doesNotThrow(() => {
+    trackTripSearch({
+      from: "Trikon Baug",
+      to: "Aiims Hospital",
+      mode: "now",
+      filter: "all",
+      sort: "fastest",
+      resultCount: 4,
+      hasTwoTransfer: false,
+      debounceMs: 0,
+    });
+    trackRouteView({ short: "B1", type: "BRTS" });
+    trackStopView({ name: "Trikon Baug" });
+  });
+
+  // Simulate browser environment with throwing emitter
+  const events: Array<{ name: string; props: Record<string, unknown> }> = [];
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {};
+  try {
+    _configureAnalyticsForTest(() => {
+      throw new Error("blocked by adblocker");
+    });
+    assert.doesNotThrow(() => {
+      trackRouteView({ short: "B1", type: "BRTS" });
+      trackStopView({ name: "Trikon Baug" });
+      trackTripSearch({
+        from: "A",
+        to: "B",
+        mode: "now",
+        filter: "all",
+        sort: "fastest",
+        resultCount: 0,
+        hasTwoTransfer: false,
+        debounceMs: 0,
+      });
+    });
+
+    // Simulate working emitter and verify dedupe + trip_no_results
+    _configureAnalyticsForTest((name, props) => {
+      events.push({ name, props });
+    });
+    trackRouteView({ short: "B1", type: "BRTS" });
+    trackRouteView({ short: "B1", type: "BRTS" });
+    trackStopView({ name: "Trikon Baug" });
+    trackStopView({ name: "Trikon Baug" });
+    trackTripSearch({
+      from: "Khadherigam Cross Road",
+      to: "Hansarajnagar",
+      mode: "now",
+      filter: "all",
+      sort: "fastest",
+      resultCount: 3,
+      hasTwoTransfer: true,
+      debounceMs: 0,
+    });
+    trackTripSearch({
+      from: "Khadherigam Cross Road",
+      to: "Hansarajnagar",
+      mode: "now",
+      filter: "all",
+      sort: "fastest",
+      resultCount: 3,
+      hasTwoTransfer: true,
+      debounceMs: 0,
+    });
+    trackTripSearch({
+      from: "Khadherigam Cross Road",
+      to: "Hansarajnagar",
+      mode: "now",
+      filter: "direct",
+      sort: "fastest",
+      resultCount: 0,
+      hasTwoTransfer: false,
+      debounceMs: 0,
+    });
+    assert.deepEqual(
+      events.map((e) => e.name),
+      ["route_view", "stop_view", "trip_search", "trip_search", "trip_no_results"]
+    );
+    assert.equal(events[2].props.hasTwoTransfer, true);
+    assert.equal(events[4].props.filter, "direct");
+  } finally {
+    _configureAnalyticsForTest();
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
   }
 });

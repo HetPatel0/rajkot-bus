@@ -159,8 +159,28 @@ export function applyOverlayTheme(map: MapLibreMap, theme: "light" | "dark") {
   if (map.getLayer("route-legs-casing")) {
     map.setPaintProperty("route-legs-casing", "line-color", stroke);
   }
+  if (map.getLayer("route-legs-line")) {
+    map.setPaintProperty("route-legs-line", "line-color", [
+      "match",
+      ["get", "role"],
+      "b1",
+      isDark ? "#14b8a6" : "#0d736d",
+      "b2",
+      isDark ? "#38bdf8" : "#0369a1",
+      ["get", "color"],
+    ]);
+  }
   if (map.getLayer("route-stops-circle")) {
     map.setPaintProperty("route-stops-circle", "circle-color", stroke);
+    map.setPaintProperty("route-stops-circle", "circle-stroke-color", [
+      "match",
+      ["get", "role"],
+      "b1",
+      isDark ? "#14b8a6" : "#0d736d",
+      "b2",
+      isDark ? "#38bdf8" : "#0369a1",
+      ["get", "color"],
+    ]);
   }
   if (map.getLayer("walk-legs-line")) {
     map.setPaintProperty("walk-legs-line", "line-color", isDark ? "#cfcfc8" : "#3f3f3c");

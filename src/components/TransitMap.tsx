@@ -36,7 +36,8 @@ export type MapSelection =
   | { kind: "none" }
   | { kind: "stop"; stopIdx: number }
   | { kind: "route"; route: RouteInfo; direction: number }
-  | { kind: "itinerary"; itinerary: Itinerary };
+  | { kind: "itinerary"; itinerary: Itinerary }
+  | { kind: "brts-corridor" };
 
 type MapStyleKey = "positron" | "liberty";
 
@@ -132,6 +133,7 @@ interface TransitMapProps {
   locating?: boolean;
   locateTick?: number;
   onRequestLocation?: () => void;
+  onToggleBrtsCorridor?: () => void;
 }
 
 type GeoJsonFeature = {
@@ -311,6 +313,7 @@ export function TransitMap({
   locating = false,
   locateTick = 0,
   onRequestLocation,
+  onToggleBrtsCorridor,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -463,7 +466,15 @@ export function TransitMap({
         source: "route-legs",
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": ["get", "color"],
+          "line-color": [
+            "match",
+            ["get", "role"],
+            "b1",
+            isDark ? "#14b8a6" : "#0d736d",
+            "b2",
+            isDark ? "#38bdf8" : "#0369a1",
+            ["get", "color"],
+          ],
           "line-width": 4.2,
           "line-opacity": 0.95,
         },
@@ -482,7 +493,15 @@ export function TransitMap({
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.8, 15, 4.5],
           "circle-color": stroke,
-          "circle-stroke-color": ["get", "color"],
+          "circle-stroke-color": [
+            "match",
+            ["get", "role"],
+            "b1",
+            isDark ? "#14b8a6" : "#0d736d",
+            "b2",
+            isDark ? "#38bdf8" : "#0369a1",
+            ["get", "color"],
+          ],
           "circle-stroke-width": 2,
         },
       });
@@ -801,6 +820,81 @@ export function TransitMap({
       });
     };
 
+    if (selection.kind === "brts-corridor") {
+      walkSrc?.setData(EMPTY_FC);
+      const brtsRoutes = dataset.routes.filter((r) => r.type === "BRTS");
+      const entries = brtsRoutes
+        .map((route) => {
+          const pat = getMainPattern(dataset, route, 0);
+          if (!pat) return null;
+          const role = route.short.toLowerCase() === "b2" ? "b2" : "b1";
+          const color = role === "b2" ? "#0369a1" : "#0d736d";
+          const stops = pat.s.map((idx) => dataset.stops[idx]);
+          return { route, pat, role, color, stops };
+        })
+        .filter((e): e is NonNullable<typeof e> => e !== null);
+
+      if (!entries.length) {
+        clearOverlay();
+        return;
+      }
+
+      const setCorridorLines = (coordsList: LngLat[][]) => {
+        lineSrc.setData({
+          type: "FeatureCollection",
+          features: entries.map((entry, i) => ({
+            type: "Feature",
+            geometry: { type: "LineString", coordinates: coordsList[i] },
+            properties: { color: entry.color, role: entry.role, route: entry.route.short },
+          })),
+        });
+      };
+
+      // Deduplicate all unique BRTS stops across B1 & B2 (49 unique stops)
+      const seenStops = new Set<number>();
+      const uniqueStopFeatures: GeoJsonFeature[] = [];
+      for (const entry of entries) {
+        for (const s of entry.stops) {
+          if (seenStops.has(s.idx)) continue;
+          seenStops.add(s.idx);
+          uniqueStopFeatures.push({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+            properties: {
+              idx: s.idx,
+              name: s.name,
+              trips: s.trips,
+              color: entry.color,
+              role: entry.role,
+            },
+          });
+        }
+      }
+      stopSrc.setData({ type: "FeatureCollection", features: uniqueStopFeatures });
+
+      const fallbackCoords = entries.map((entry) => straightLineCoords(entry.stops));
+      setCorridorLines(fallbackCoords);
+      fitCoords(fallbackCoords.flat());
+      setSnappedStatus("snapping");
+
+      Promise.all(
+        entries.map((entry) =>
+          fetchRoadGeometry(
+            `route:${entry.route.id}:0:${entry.pat.s.length}`,
+            entry.stops,
+            abortCtrl.signal
+          )
+        )
+      ).then((snapped) => {
+        if (abortCtrl.signal.aborted) return;
+        setCorridorLines(snapped);
+        const didSnap = snapped.some((c, i) => c.length > entries[i].stops.length);
+        setSnappedStatus(didSnap ? "road" : "direct");
+      });
+
+      return () => abortCtrl.abort();
+    }
+
     if (selection.kind === "route") {
       walkSrc?.setData(EMPTY_FC);
       const pat = getMainPattern(dataset, selection.route, selection.direction);
@@ -1047,13 +1141,17 @@ export function TransitMap({
           .addTo(map)
       );
 
-      if (itinerary.transferStopIdx !== null) {
-        const xfer = dataset.stops[itinerary.transferStopIdx];
+      for (let i = 0; i < itinerary.legs.length - 1; i++) {
+        const prevLeg = itinerary.legs[i];
+        const nextLeg = itinerary.legs[i + 1];
+        const xfer = dataset.stops[prevLeg.toStopIdx];
+        if (!xfer) continue;
+        const waitAtStop = nextLeg.depMin - prevLeg.arrMin;
         const renderXfer = (m: Messages["map"], l: Lang) =>
           buildPopupNode({
             label: m.transferLabel,
             title: localizeStopName(xfer.name, l),
-            subtitle: m.waitApprox(itinerary.transferWaitMin),
+            subtitle: m.waitApprox(waitAtStop),
             stop: xfer,
             viewDeparturesLabel: m.viewDepartures,
             onViewDepartures: jumpToStop,
@@ -1106,17 +1204,30 @@ export function TransitMap({
     <div className={`map-loading-grid relative overflow-hidden ${className}`}>
       <div ref={containerRef} className="h-full w-full" aria-label={t.ariaLabel} />
 
-      {/* Swiss hairline map controls: road-snap badge, My location, style toggle */}
+      {/* Swiss hairline map controls: BRTS corridor, My location, style toggle */}
       <div className="pointer-events-none absolute right-3 top-3 z-10 flex flex-col items-end gap-1.5">
         <div className="flex items-center gap-1.5">
-          {snappedStatus !== "idle" && (
-            <span className="rounded-md border border-line bg-surface/92 px-2 py-1 text-[11px] font-medium text-muted backdrop-blur-md">
-              {snappedStatus === "snapping"
-                ? t.snapping
-                : snappedStatus === "road"
-                ? t.roadPath
-                : t.directLine}
-            </span>
+          {onToggleBrtsCorridor && (
+            <button
+              type="button"
+              onClick={onToggleBrtsCorridor}
+              aria-pressed={selection.kind === "brts-corridor"}
+              aria-label={t.brtsCorridorAria}
+              title={t.brtsCorridorTitle}
+              className={`pointer-events-auto inline-flex h-[30px] items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-semibold tracking-[-0.01em] shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition backdrop-blur-md ${
+                selection.kind === "brts-corridor"
+                  ? "border-brts bg-brts text-white"
+                  : "border-line bg-surface/92 text-brts-text hover:bg-surface"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  selection.kind === "brts-corridor" ? "bg-white" : "bg-brts"
+                }`}
+              />
+              BRTS
+            </button>
           )}
           {onRequestLocation && (
             <button
@@ -1151,6 +1262,16 @@ export function TransitMap({
           </button>
         </div>
 
+        {snappedStatus !== "idle" && (
+          <span className="rounded-md border border-line bg-surface/92 px-2 py-0.5 text-[11px] font-medium text-muted backdrop-blur-md">
+            {snappedStatus === "snapping"
+              ? t.snapping
+              : snappedStatus === "road"
+              ? t.roadPath
+              : t.directLine}
+          </span>
+        )}
+
         {locateClickedHere && geoStatus.kind === "denied" && (
           <span className="rounded-md border border-amber-ink/25 bg-amber-soft px-2 py-1 text-[11px] font-medium text-amber-ink shadow-sm">
             {t.myLocationDenied}
@@ -1165,20 +1286,41 @@ export function TransitMap({
 
       {/* Quiet bottom-left legend key */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md">
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brts" />
-          {selection.kind === "none" ? t.majorHub : "BRTS"}
-        </span>
-        {selection.kind === "none" ? (
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted" />
-            {t.stop}
-          </span>
+        {selection.kind === "brts-corridor" ? (
+          <>
+            <span className="inline-flex items-center gap-1.5 font-mono">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full bg-[#0d736d] dark:bg-[#14b8a6]"
+              />
+              B1
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full bg-[#0369a1] dark:bg-[#38bdf8]"
+              />
+              B2
+            </span>
+          </>
         ) : (
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rmts" />
-            RMTS
-          </span>
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brts" />
+              {selection.kind === "none" ? t.majorHub : "BRTS"}
+            </span>
+            {selection.kind === "none" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted" />
+                {t.stop}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rmts" />
+                RMTS
+              </span>
+            )}
+          </>
         )}
       </div>
     </div>

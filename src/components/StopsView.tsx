@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ChevronRight,
@@ -11,6 +11,7 @@ import {
   Search,
   Star,
 } from "lucide-react";
+import { trackStopView } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
 import {
   buildAbsoluteUrl,
@@ -108,6 +109,10 @@ export function StopsView({
   }, [dataset, query, userPos]);
 
   const activeStop = selectedStopIdx !== null ? dataset.stops[selectedStopIdx] : null;
+  useEffect(() => {
+    if (!activeStop) return;
+    trackStopView({ name: activeStop.name });
+  }, [activeStop]);
 
   const departures = useMemo(() => {
     if (!activeStop) return [];

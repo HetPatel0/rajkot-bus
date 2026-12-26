@@ -279,6 +279,7 @@ export function RajkotBusApp() {
   const [selectedRouteIdx, setSelectedRouteIdx] = useState<number | null>(null);
   const [selectedDirection, setSelectedDirection] = useState<number>(0);
   const [explicitMapSelection, setExplicitMapSelection] = useState<MapSelection | null>(null);
+  const [showBrtsCorridor, setShowBrtsCorridor] = useState(false);
   const urlHydratedRef = useRef(false);
 
   const [userPos, setUserPos] = useState<UserLocation | null>(null);
@@ -578,6 +579,7 @@ export function RajkotBusApp() {
   const openStop = useCallback((stopIdx: number) => {
     setSelectedStopIdx(stopIdx);
     setExplicitMapSelection(null);
+    setShowBrtsCorridor(false);
     setTab("stops");
   }, []);
 
@@ -585,27 +587,36 @@ export function RajkotBusApp() {
     setSelectedRouteIdx(routeIdx);
     setSelectedDirection(direction);
     setExplicitMapSelection(null);
+    setShowBrtsCorridor(false);
     setTab("routes");
   }, []);
 
   const openItineraryOnMap = useCallback((itinerary: Itinerary) => {
     setSelectedItinerary(itinerary);
     setExplicitMapSelection({ kind: "itinerary", itinerary });
+    setShowBrtsCorridor(false);
     setTab("map");
   }, []);
 
   const openStopOnMap = useCallback((stopIdx: number) => {
     setExplicitMapSelection({ kind: "stop", stopIdx });
+    setShowBrtsCorridor(false);
     setTab("map");
   }, []);
 
   const openRouteOnMap = useCallback((route: RouteInfo, direction: number) => {
     setExplicitMapSelection({ kind: "route", route, direction });
+    setShowBrtsCorridor(false);
     setTab("map");
+  }, []);
+
+  const handleToggleBrtsCorridor = useCallback(() => {
+    setShowBrtsCorridor((prev) => !prev);
   }, []);
 
   // Derive the active map selection automatically from the active tab + selection
   const mapSelection: MapSelection = useMemo(() => {
+    if (showBrtsCorridor && dataset) return { kind: "brts-corridor" };
     if (tab === "map" && explicitMapSelection) return explicitMapSelection;
     if (!dataset) return { kind: "none" };
     if (tab === "plan") {
@@ -630,6 +641,7 @@ export function RajkotBusApp() {
     return explicitMapSelection ?? { kind: "none" };
   }, [
     dataset,
+    showBrtsCorridor,
     tab,
     explicitMapSelection,
     selectedItinerary,
@@ -639,8 +651,23 @@ export function RajkotBusApp() {
     selectedDirection,
   ]);
 
+  const brtsStopCount = useMemo(() => {
+    if (!dataset) return 0;
+    const unique = new Set<number>();
+    for (const r of dataset.routes) {
+      if (r.type !== "BRTS") continue;
+      for (const pIdx of r.patterns) {
+        for (const sIdx of dataset.patterns[pIdx].s) unique.add(sIdx);
+      }
+    }
+    return unique.size;
+  }, [dataset]);
+
   const mapCaption = useMemo(() => {
     if (!dataset) return t.app.mapCaptionFallback;
+    if (mapSelection.kind === "brts-corridor") {
+      return t.map.brtsCorridorCaption(brtsStopCount);
+    }
     if (mapSelection.kind === "itinerary") {
       return mapSelection.itinerary.legs.map((l) => l.route.short).join(" → ");
     }
@@ -655,7 +682,7 @@ export function RajkotBusApp() {
       dataset.meta.stopCount.toLocaleString(),
       dataset.meta.routeCount.toLocaleString()
     );
-  }, [dataset, mapSelection, t, lang]);
+  }, [dataset, mapSelection, brtsStopCount, t, lang]);
 
   const primaryTabs: Array<{ key: Exclude<TabKey, "map">; label: string; icon: React.ReactNode }> = [
     { key: "plan", label: t.nav.plan, icon: <ArrowLeftRight className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
@@ -861,9 +888,18 @@ export function RajkotBusApp() {
                     onTimeModeChange={setTimeMode}
                     onCustomTimeChange={setCustomTime}
                     selectedItineraryId={selectedItinerary?.id ?? null}
-                    onFromChange={setFromStop}
-                    onToChange={setToStop}
-                    onSelectItinerary={setSelectedItinerary}
+                    onFromChange={(s) => {
+                      setFromStop(s);
+                      setShowBrtsCorridor(false);
+                    }}
+                    onToChange={(s) => {
+                      setToStop(s);
+                      setShowBrtsCorridor(false);
+                    }}
+                    onSelectItinerary={(it) => {
+                      setSelectedItinerary(it);
+                      if (it) setShowBrtsCorridor(false);
+                    }}
                     onOpenItineraryOnMap={openItineraryOnMap}
                     onOpenStop={openStop}
                     recentPairs={recentPairs}
@@ -882,7 +918,10 @@ export function RajkotBusApp() {
                   nowMin={nowMin}
                   lang={lang}
                   selectedStopIdx={selectedStopIdx}
-                  onSelectStop={setSelectedStopIdx}
+                  onSelectStop={(idx) => {
+                    setSelectedStopIdx(idx);
+                    if (idx !== null) setShowBrtsCorridor(false);
+                  }}
                   favorites={favorites}
                   onToggleFavorite={toggleFavorite}
                   onOpenStopOnMap={openStopOnMap}
@@ -914,6 +953,7 @@ export function RajkotBusApp() {
                   onSelectRoute={(idx, dir) => {
                     setSelectedRouteIdx(idx);
                     setSelectedDirection(dir);
+                    if (idx !== null) setShowBrtsCorridor(false);
                   }}
                   onOpenRouteOnMap={openRouteOnMap}
                   onOpenStop={openStop}
@@ -935,16 +975,20 @@ export function RajkotBusApp() {
                     locating={locating}
                     locateTick={locateTick}
                     onRequestLocation={() => requestLocation({ flyTo: true })}
+                    onToggleBrtsCorridor={handleToggleBrtsCorridor}
                   />
                   {mapCaption && (
-                    <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[66%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
+                    <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[calc(100%-178px)] sm:max-w-[60%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
                       <span className="truncate">{mapCaption}</span>
                       {mapSelection.kind !== "none" && (
                         <button
                           type="button"
-                          onClick={() => setExplicitMapSelection({ kind: "none" })}
+                          onClick={() => {
+                            setShowBrtsCorridor(false);
+                            setExplicitMapSelection({ kind: "none" });
+                          }}
                           aria-label={t.app.resetMapAria}
-                          className="pointer-events-auto text-muted hover:text-ink"
+                          className="pointer-events-auto shrink-0 text-muted hover:text-ink"
                         >
                           <RotateCcw className="h-3 w-3" />
                         </button>
@@ -1023,20 +1067,22 @@ export function RajkotBusApp() {
             locating={locating}
             locateTick={locateTick}
             onRequestLocation={() => requestLocation({ flyTo: true })}
+            onToggleBrtsCorridor={handleToggleBrtsCorridor}
           />
-          <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[60%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
             <span className="truncate">{mapCaption}</span>
             {mapSelection.kind !== "none" && (
               <button
                 type="button"
                 onClick={() => {
+                  setShowBrtsCorridor(false);
                   setExplicitMapSelection({ kind: "none" });
                   if (tab === "plan") setSelectedItinerary(null);
                   if (tab === "stops") setSelectedStopIdx(null);
                   if (tab === "routes") setSelectedRouteIdx(null);
                 }}
                 aria-label={t.app.resetMapAria}
-                className="pointer-events-auto text-muted transition hover:text-ink"
+                className="pointer-events-auto shrink-0 text-muted transition hover:text-ink"
               >
                 <RotateCcw className="h-3 w-3" />
               </button>

@@ -137,22 +137,31 @@ export function buildTripShareText(args: {
   if (itinerary) {
     const routeSeq = itinerary.legs.map((l) => l.route.short).join(" → ");
     const times = `${formatMinutes(itinerary.depMin)} → ${formatMinutes(itinerary.arrMin)}`;
+    const xferCount = Math.max(0, itinerary.legs.length - 1);
     if (lang === "gu") {
       const xfer =
-        itinerary.kind === "transfer" ? ` (${itinerary.transferWaitMin} મિ. બદલી)` : "";
+        xferCount > 1
+          ? ` (${xferCount}-બદલી · ${itinerary.transferWaitMin} મિ. રાહ)`
+          : xferCount === 1
+          ? ` (${itinerary.transferWaitMin} મિ. બદલી)`
+          : "";
       const next = itinerary.nextDay ? " · આવતીકાલે" : "";
       lines.push(`રૂટ ${routeSeq}${xfer} · ${times} (${itinerary.durationMin} મિનિટ)${next}`);
     } else {
       const xfer =
-        itinerary.kind === "transfer" ? ` (${itinerary.transferWaitMin}m transfer)` : "";
+        xferCount > 1
+          ? ` (${xferCount} transfers · ${itinerary.transferWaitMin}m wait)`
+          : xferCount === 1
+          ? ` (${itinerary.transferWaitMin}m transfer)`
+          : "";
       const next = itinerary.nextDay ? " · Tomorrow" : "";
       lines.push(`Route ${routeSeq}${xfer} · ${times} (${itinerary.durationMin} min)${next}`);
     }
   } else {
     lines.push(
       lang === "gu"
-        ? "હાલ કોઈ સીધી કે 1-બદલી વાળી બસ મળી નથી."
-        : "No direct or 1-transfer route found right now."
+        ? "હાલ કોઈ રૂટ મળી નથી (2-બદલી સુધી)."
+        : "No route found right now (up to 2 transfers)."
     );
   }
 
