@@ -42,26 +42,54 @@ export interface Messages {
     clear: (fieldLabel: string) => string;
     empty: string;
   };
+  share: {
+    button: string;
+    ariaLabel: string;
+    whatsapp: string;
+    copyLink: string;
+    copied: string;
+  };
   plan: {
     title: string;
     departureTimeLabel: string;
     leaveNow: string;
     departAt: string;
+    arriveBy: string;
     customTimeAria: string;
     origin: string;
     destination: string;
     swapAria: string;
+    savedTrips: string;
+    saveTrip: string;
+    saved: string;
+    removeSavedTrip: (label: string) => string;
+    presetHome: string;
+    presetWork: string;
+    presetCollege: string;
+    customLabelPlaceholder: string;
+    save: string;
+    cancel: string;
     recent: string;
     commonTrips: string;
     busiestStops: string;
     busesPerDay: string;
     noRouteTitle: string;
     noRouteBody: string;
+    noArriveByTitle: string;
+    noArriveByBody: (time: string) => string;
     optionsCount: (count: number) => string;
     nextDay: string;
     transferWait: (min: number) => string;
     durationMin: (min: number) => string;
     tomorrow: string;
+    leaveByPrefix: string;
+    earlyBy: (min: number) => string;
+    onTime: string;
+    alreadyPassed: string;
+    lastBusBadge: string;
+    lastBusSoon: (waitText: string, time: string) => string;
+    serviceEnded: (firstTime: string) => string;
+    beforeFirstBus: (firstTime: string) => string;
     stopsCount: (count: number) => string;
     viewOnMap: string;
   };
@@ -88,6 +116,7 @@ export interface Messages {
     map: string;
     all: string;
     noDepartures: (filter: "ALL" | "BRTS" | "RMTS") => string;
+    serviceEnded: (firstTime: string) => string;
     stopsLeft: (count: number) => string;
     tomorrow: string;
     noMatch: (query: string) => string;
@@ -198,26 +227,57 @@ const en: Messages = {
     clear: (fieldLabel) => `Clear ${fieldLabel}`,
     empty: "No matching stop found",
   },
+  share: {
+    button: "Share",
+    ariaLabel: "Share link or WhatsApp summary",
+    whatsapp: "WhatsApp",
+    copyLink: "Copy link",
+    copied: "Copied",
+  },
   plan: {
     title: "Plan",
     departureTimeLabel: "Departure time",
     leaveNow: "Leave now",
     departAt: "Depart at",
-    customTimeAria: "Custom departure time",
+    arriveBy: "Arrive by",
+    customTimeAria: "Target time",
     origin: "Origin stop",
     destination: "Destination stop",
     swapAria: "Swap origin and destination",
+    savedTrips: "Saved trips",
+    saveTrip: "Save",
+    saved: "Saved",
+    removeSavedTrip: (label) => `Remove saved trip ${label}`,
+    presetHome: "Home",
+    presetWork: "Work",
+    presetCollege: "College",
+    customLabelPlaceholder: "Custom label (optional)",
+    save: "Save",
+    cancel: "Cancel",
     recent: "Recent",
     commonTrips: "Common trips",
     busiestStops: "Busiest stops",
     busesPerDay: "buses / day",
     noRouteTitle: "No direct or 1-transfer route found",
     noRouteBody: "Try a major hub nearby such as Trikon Baug or Madhapar Chowk.",
+    noArriveByTitle: "No bus arrives before this time",
+    noArriveByBody: (time) => `No scheduled trip reaches your destination by ${time}. Try a later time.`,
     optionsCount: (count) => `${count} option${count === 1 ? "" : "s"}`,
     nextDay: "Next day",
     transferWait: (min) => `${min}m wait`,
     durationMin: (min) => `${min} min`,
     tomorrow: "Tomorrow",
+    leaveByPrefix: "Catch",
+    earlyBy: (min) => `${min}m early`,
+    onTime: "Right on time",
+    alreadyPassed: "Passed",
+    lastBusBadge: "Last bus",
+    lastBusSoon: (waitText, time) =>
+      waitText === "Now"
+        ? `Last bus tonight leaving now (${time})`
+        : `Last bus tonight in ${waitText} (${time})`,
+    serviceEnded: (firstTime) => `No more buses today — first bus tomorrow at ${firstTime}`,
+    beforeFirstBus: (firstTime) => `First bus today at ${firstTime}`,
     stopsCount: (count) => `${count} stop${count === 1 ? "" : "s"}`,
     viewOnMap: "View route on map",
   },
@@ -245,6 +305,7 @@ const en: Messages = {
     all: "All",
     noDepartures: (filter) =>
       filter === "ALL" ? "No departures listed." : `No ${filter} departures listed.`,
+    serviceEnded: (firstTime) => `No more buses today — first bus tomorrow at ${firstTime}`,
     stopsLeft: (count) => `${count} stop${count === 1 ? "" : "s"} left`,
     tomorrow: "Tomorrow",
     noMatch: (query) => `No stops match “${query}”.`,
@@ -358,26 +419,57 @@ const gu: Messages = {
     clear: (fieldLabel) => `${fieldLabel} સાફ કરો`,
     empty: "મેળ ખાતું કોઈ સ્ટોપ મળ્યું નથી",
   },
+  share: {
+    button: "શેર",
+    ariaLabel: "લિંક અથવા WhatsApp સારાંશ શેર કરો",
+    whatsapp: "WhatsApp",
+    copyLink: "લિંક કોપી",
+    copied: "કોપી થયું",
+  },
   plan: {
     title: "પ્લાન",
-    departureTimeLabel: "ઉપડવાનો સમય",
+    departureTimeLabel: "સમય પસંદગી",
     leaveNow: "હમણાં ઉપડો",
-    departAt: "આ સમયે",
-    customTimeAria: "પસંદ કરેલ ઉપડવાનો સમય",
+    departAt: "આ સમયે ઉપડો",
+    arriveBy: "આ સમયે પહોંચો",
+    customTimeAria: "પસંદ કરેલ સમય",
     origin: "શરૂઆતનું સ્ટોપ",
     destination: "જવાનું સ્ટોપ",
     swapAria: "શરૂઆત અને જવાનું સ્ટોપ બદલો",
+    savedTrips: "સાચવેલી મુસાફરી",
+    saveTrip: "સાચવો",
+    saved: "સાચવેલ",
+    removeSavedTrip: (label) => `સાચવેલી મુસાફરી ${label} દૂર કરો`,
+    presetHome: "ઘર",
+    presetWork: "ઓફિસ",
+    presetCollege: "કોલેજ",
+    customLabelPlaceholder: "પોતાનું નામ (મરજિયાત)",
+    save: "સાચવો",
+    cancel: "રદ કરો",
     recent: "તાજેતરના",
     commonTrips: "સામાન્ય મુસાફરી",
     busiestStops: "સૌથી વ્યસ્ત સ્ટોપ",
     busesPerDay: "બસ / દિવસ",
     noRouteTitle: "કોઈ સીધી કે 1-બદલી વાળી બસ મળી નથી",
     noRouteBody: "નજીકના મુખ્ય સ્ટોપ જેમ કે ત્રિકોણ બાગ અથવા માધાપર ચોક થી પ્રયત્ન કરો.",
+    noArriveByTitle: "આ સમય પહેલાં કોઈ બસ પહોંચતી નથી",
+    noArriveByBody: (time) => `${time} સુધીમાં પહોંચે તેવી કોઈ બસ મળી નથી. મોડો સમય પસંદ કરો.`,
     optionsCount: (count) => `${count} ${count === 1 ? "વિકલ્પ" : "વિકલ્પો"}`,
     nextDay: "બીજા દિવસે",
     transferWait: (min) => `${min} મિ. રાહ`,
     durationMin: (min) => `${min} મિનિટ`,
     tomorrow: "આવતીકાલે",
+    leaveByPrefix: "પકડો",
+    earlyBy: (min) => `${min} મિ. વહેલું`,
+    onTime: "બરાબર સમયે",
+    alreadyPassed: "નીકળી ગઈ",
+    lastBusBadge: "છેલ્લી બસ",
+    lastBusSoon: (waitText, time) =>
+      waitText === "હમણાં"
+        ? `આજની છેલ્લી બસ હમણાં (${time})`
+        : `આજની છેલ્લી બસ ${waitText}માં (${time})`,
+    serviceEnded: (firstTime) => `આજે વધુ બસ નથી — આવતીકાલે પહેલી બસ ${firstTime} વાગ્યે`,
+    beforeFirstBus: (firstTime) => `આજે પહેલી બસ ${firstTime} વાગ્યે`,
     stopsCount: (count) => `${count} સ્ટોપ`,
     viewOnMap: "નકશા પર રૂટ જુઓ",
   },
@@ -407,6 +499,7 @@ const gu: Messages = {
       filter === "ALL"
         ? "કોઈ ઉપડતી બસ નોંધાયેલ નથી."
         : `કોઈ ${filter} બસ નોંધાયેલ નથી.`,
+    serviceEnded: (firstTime) => `આજે વધુ બસ નથી — આવતીકાલે પહેલી બસ ${firstTime} વાગ્યે`,
     stopsLeft: (count) => `${count} સ્ટોપ બાકી`,
     tomorrow: "આવતીકાલે",
     noMatch: (query) => `“${query}” સાથે મેળ ખાતું કોઈ સ્ટોપ નથી.`,

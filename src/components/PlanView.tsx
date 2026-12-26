@@ -4,25 +4,49 @@ import { useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
   ArrowRight,
+  Bookmark,
+  Briefcase,
   ChevronRight,
   Clock,
+  GraduationCap,
+  Home,
   Map as MapIcon,
   Repeat,
   RotateCcw,
+  X,
 } from "lucide-react";
 import { getMessages, type Lang } from "@/lib/i18n";
+import {
+  buildAbsoluteUrl,
+  buildSearchString,
+  buildTripShareText,
+  type PlanTimeMode,
+} from "@/lib/share";
 import { localizeStopName } from "@/lib/stops-gu";
 import {
   POPULAR_PAIRS,
   formatCountdown,
   formatMinutes,
+  getJourneyServiceWindow,
   planJourneys,
+  planJourneysArriveBy,
   type Itinerary,
   type Stop,
   type TransitDataset,
 } from "@/lib/transit";
 import { RouteBadge } from "./RouteBadge";
+import { ShareMenu } from "./ShareMenu";
 import { StopAutocomplete } from "./StopAutocomplete";
+
+export type TripPresetLabel = "home" | "work" | "college" | "custom";
+
+export interface SavedTrip {
+  id: string;
+  label: string;
+  preset: TripPresetLabel;
+  from: string;
+  to: string;
+}
 
 interface PlanViewProps {
   dataset: TransitDataset;
@@ -30,6 +54,10 @@ interface PlanViewProps {
   lang: Lang;
   fromStop: Stop | null;
   toStop: Stop | null;
+  timeMode: PlanTimeMode;
+  customTime: string;
+  onTimeModeChange: (mode: PlanTimeMode) => void;
+  onCustomTimeChange: (time: string) => void;
   selectedItineraryId: string | null;
   onFromChange: (s: Stop | null) => void;
   onToChange: (s: Stop | null) => void;
@@ -38,6 +66,9 @@ interface PlanViewProps {
   onOpenStop: (stopIdx: number) => void;
   recentPairs: Array<{ from: string; to: string }>;
   onRecordPair: (from: string, to: string) => void;
+  savedTrips: SavedTrip[];
+  onSaveTrip: (trip: Omit<SavedTrip, "id">) => void;
+  onRemoveSavedTrip: (id: string) => void;
 }
 
 export function PlanView({
@@ -46,6 +77,10 @@ export function PlanView({
   lang,
   fromStop,
   toStop,
+  timeMode,
+  customTime,
+  onTimeModeChange,
+  onCustomTimeChange,
   selectedItineraryId,
   onFromChange,
   onToChange,
@@ -54,13 +89,16 @@ export function PlanView({
   onOpenStop,
   recentPairs,
   onRecordPair,
+  savedTrips,
+  onSaveTrip,
+  onRemoveSavedTrip,
 }: PlanViewProps) {
-  const [timeMode, setTimeMode] = useState<"now" | "custom">("now");
-  const [customTime, setCustomTime] = useState("09:00");
+  const [savePickerOpen, setSavePickerOpen] = useState(false);
+  const [customLabel, setCustomLabel] = useState("");
   const fromInputRef = useRef<HTMLInputElement>(null);
   const t = getMessages(lang).plan;
 
-  const departMin = useMemo(() => {
+  const targetMin = useMemo(() => {
     if (timeMode === "now") return nowMin;
     const [h, m] = customTime.split(":").map(Number);
     if (Number.isNaN(h) || Number.isNaN(m)) return nowMin;
@@ -69,26 +107,56 @@ export function PlanView({
 
   const itineraries = useMemo(() => {
     if (!fromStop || !toStop) return [];
-    return planJourneys(dataset, fromStop.idx, toStop.idx, departMin, 12);
-  }, [dataset, fromStop, toStop, departMin]);
+    if (timeMode === "arrive") {
+      return planJourneysArriveBy(dataset, fromStop.idx, toStop.idx, targetMin, 12, nowMin);
+    }
+    return planJourneys(dataset, fromStop.idx, toStop.idx, targetMin, 12);
+  }, [dataset, fromStop, toStop, timeMode, targetMin, nowMin]);
+
+  const serviceWindow = useMemo(() => {
+    if (!fromStop || !toStop) return null;
+    const refMin = timeMode === "now" ? nowMin : targetMin;
+    return getJourneyServiceWindow(dataset, fromStop.idx, toStop.idx, refMin);
+  }, [dataset, fromStop, toStop, timeMode, nowMin, targetMin]);
 
   const activeItinerary = useMemo(() => {
     if (!itineraries.length) return null;
     return itineraries.find((i) => i.id === selectedItineraryId) ?? itineraries[0];
   }, [itineraries, selectedItineraryId]);
 
-  function findStopByName(name: string): Stop | null {
+  const matchingSavedTrip = useMemo(() => {
+    if (!fromStop || !toStop) return null;
+    return (
+      savedTrips.find((st) => st.from === fromStop.name && st.to === toStop.name) ?? null
+    );
+  }, [savedTrips, fromStop, toStop]);
+
+  const findStopByName = (name: string): Stop | null => {
     const key = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     return dataset.popularStops.find((s) => s.norm === key) ?? null;
-  }
+  };
+
+  const savedTripPreviews = useMemo(
+    () =>
+      savedTrips.map((trip) => {
+        const f = findStopByName(trip.from);
+        const dest = findStopByName(trip.to);
+        const nextIt =
+          f && dest ? planJourneys(dataset, f.idx, dest.idx, nowMin, 1)[0] ?? null : null;
+        return { trip, nextIt };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [savedTrips, dataset, nowMin]
+  );
 
   function applyPair(fromName: string, toName: string) {
     const f = findStopByName(fromName);
-    const t = findStopByName(toName);
+    const dest = findStopByName(toName);
     onFromChange(f);
-    onToChange(t);
-    if (f && t) onRecordPair(f.name, t.name);
+    onToChange(dest);
+    if (f && dest) onRecordPair(f.name, dest.name);
     onSelectItinerary(null);
+    setSavePickerOpen(false);
   }
 
   function handleSwap() {
@@ -98,7 +166,80 @@ export function PlanView({
     onToChange(prevFrom);
     if (prevTo && prevFrom) onRecordPair(prevTo.name, prevFrom.name);
     onSelectItinerary(null);
+    setSavePickerOpen(false);
   }
+
+  function handleSavePreset(preset: TripPresetLabel, label: string) {
+    if (!fromStop || !toStop) return;
+    onSaveTrip({
+      preset,
+      label: label.trim() || t.presetHome,
+      from: fromStop.name,
+      to: toStop.name,
+    });
+    setCustomLabel("");
+    setSavePickerOpen(false);
+  }
+
+  function renderPresetIcon(preset: TripPresetLabel) {
+    if (preset === "home") return <Home className="h-3.5 w-3.5 shrink-0 text-brts-text" />;
+    if (preset === "work") return <Briefcase className="h-3.5 w-3.5 shrink-0 text-rmts" />;
+    if (preset === "college") return <GraduationCap className="h-3.5 w-3.5 shrink-0 text-amber-ink" />;
+    return <Bookmark className="h-3.5 w-3.5 shrink-0 text-muted" />;
+  }
+
+  function getSavedTripDisplayLabel(trip: SavedTrip): string {
+    if (trip.preset === "home") return t.presetHome;
+    if (trip.preset === "work") return t.presetWork;
+    if (trip.preset === "college") return t.presetCollege;
+    return trip.label;
+  }
+
+  const shareUrl = useMemo(() => {
+    if (!fromStop || !toStop) return "";
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+    const search = buildSearchString({
+      tab: "plan",
+      fromStop,
+      toStop,
+      timeMode,
+      customTime,
+      includeLang: lang,
+    });
+    return buildAbsoluteUrl(origin, pathname, search);
+  }, [fromStop, toStop, timeMode, customTime, lang]);
+
+  const shareText = useMemo(() => {
+    if (!fromStop || !toStop) return "";
+    return buildTripShareText({
+      from: fromStop,
+      to: toStop,
+      itinerary: activeItinerary,
+      timeMode,
+      targetMin,
+      url: shareUrl,
+      lang,
+    });
+  }, [fromStop, toStop, activeItinerary, timeMode, targetMin, shareUrl, lang]);
+
+  const serviceBannerText = useMemo(() => {
+    if (!serviceWindow) return null;
+    const firstTime = formatMinutes(serviceWindow.firstDepMin);
+    const lastTime = formatMinutes(serviceWindow.lastDepMin);
+
+    if (timeMode === "arrive") return null;
+    if (serviceWindow.serviceEndedToday || itineraries[0]?.nextDay) {
+      return t.serviceEnded(firstTime);
+    }
+    if (serviceWindow.isLastBusSoon) {
+      return t.lastBusSoon(formatCountdown(serviceWindow.lastBusInMin, lang), lastTime);
+    }
+    if (serviceWindow.beforeFirstBus) {
+      return t.beforeFirstBus(firstTime);
+    }
+    return null;
+  }, [serviceWindow, timeMode, itineraries, lang, t]);
 
   return (
     <div className="flex flex-col">
@@ -117,17 +258,18 @@ export function PlanView({
             <select
               id="time-mode"
               value={timeMode}
-              onChange={(e) => setTimeMode(e.target.value as "now" | "custom")}
+              onChange={(e) => onTimeModeChange(e.target.value as PlanTimeMode)}
               className="rounded-md bg-transparent py-0.5 font-medium text-ink-secondary tabular-nums transition hover:text-ink focus:outline-none cursor-pointer"
             >
               <option value="now">{t.leaveNow}</option>
-              <option value="custom">{t.departAt}</option>
+              <option value="depart">{t.departAt}</option>
+              <option value="arrive">{t.arriveBy}</option>
             </select>
-            {timeMode === "custom" && (
+            {timeMode !== "now" && (
               <input
                 type="time"
                 value={customTime}
-                onChange={(e) => setCustomTime(e.target.value)}
+                onChange={(e) => onCustomTimeChange(e.target.value)}
                 aria-label={t.customTimeAria}
                 className="rounded-md border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
               />
@@ -197,6 +339,74 @@ export function PlanView({
       <section className="flex-1 bg-surface">
         {!fromStop || !toStop ? (
           <div>
+            {/* Saved daily trips (Home / Work / College) */}
+            {savedTripPreviews.length > 0 && (
+              <div className="border-b border-line">
+                <div className="px-4 pt-4 pb-1.5 sm:px-5">
+                  <h2 className="text-[11.5px] font-medium text-faint">{t.savedTrips}</h2>
+                </div>
+                <div className="divide-y divide-line/60">
+                  {savedTripPreviews.map(({ trip, nextIt }) => {
+                    const displayLabel = getSavedTripDisplayLabel(trip);
+                    return (
+                      <div
+                        key={trip.id}
+                        className="flex items-center justify-between gap-2 px-4 py-2.5 transition hover:bg-surface-subtle sm:px-5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => applyPair(trip.from, trip.to)}
+                          className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                        >
+                          <span className="mt-0.5">{renderPresetIcon(trip.preset)}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[13px] font-semibold text-ink">
+                                {displayLabel}
+                              </span>
+                              {nextIt && (
+                                <RouteBadge
+                                  short={nextIt.legs[0].route.short}
+                                  type={nextIt.legs[0].route.type}
+                                  size="sm"
+                                />
+                              )}
+                            </div>
+                            <div className="mt-0.5 truncate text-[11.5px] text-muted">
+                              {localizeStopName(trip.from, lang)}
+                              <span className="mx-1 text-faint">→</span>
+                              {localizeStopName(trip.to, lang)}
+                            </div>
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {nextIt && (
+                            <span
+                              className={`text-[12px] font-semibold tabular-nums ${
+                                nextIt.nextDay ? "text-amber-ink" : "text-brts-text"
+                              }`}
+                            >
+                              {nextIt.nextDay
+                                ? t.tomorrow
+                                : formatCountdown(nextIt.waitMin, lang)}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onRemoveSavedTrip(trip.id)}
+                            aria-label={t.removeSavedTrip(displayLabel)}
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-faint transition hover:bg-surface-hover hover:text-ink"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Recent searches */}
             {recentPairs.length > 0 && (
               <div className="border-b border-line">
@@ -271,31 +481,144 @@ export function PlanView({
               </div>
             </div>
           </div>
-        ) : itineraries.length === 0 ? (
-          <div className="px-5 py-12 text-center">
-            <p className="text-[13.5px] font-medium text-ink">
-              {t.noRouteTitle}
-            </p>
-            <p className="mt-1 text-[12.5px] text-muted">
-              {t.noRouteBody}
-            </p>
-          </div>
         ) : (
           <div>
-            <div className="flex items-center justify-between border-b border-line bg-canvas px-4 py-2 sm:px-5">
-              <span className="text-[11.5px] font-medium text-muted tabular-nums">
-                {t.optionsCount(itineraries.length)}
-              </span>
-              {itineraries[0]?.nextDay && (
-                <span className="rounded-[4px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
-                  {t.nextDay}
+            {/* Results toolbar with options count, Save daily trip, and Share */}
+            <div className="flex items-center justify-between gap-2 border-b border-line bg-canvas px-4 py-2 sm:px-5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="text-[11.5px] font-medium text-muted tabular-nums">
+                  {itineraries.length > 0 ? t.optionsCount(itineraries.length) : "0"}
                 </span>
-              )}
+                {itineraries[0]?.nextDay && (
+                  <span className="rounded-[4px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
+                    {t.nextDay}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (matchingSavedTrip) {
+                      onRemoveSavedTrip(matchingSavedTrip.id);
+                    } else {
+                      setSavePickerOpen((v) => !v);
+                    }
+                  }}
+                  aria-pressed={Boolean(matchingSavedTrip)}
+                  className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition ${
+                    matchingSavedTrip
+                      ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
+                      : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+                  }`}
+                >
+                  <Bookmark
+                    className={`h-3 w-3 ${matchingSavedTrip ? "fill-current" : ""}`}
+                    strokeWidth={1.75}
+                  />
+                  <span>{matchingSavedTrip ? t.saved : t.saveTrip}</span>
+                </button>
+                <ShareMenu url={shareUrl} text={shareText} lang={lang} />
+              </div>
             </div>
 
+            {/* Inline save daily trip preset picker */}
+            {savePickerOpen && !matchingSavedTrip && (
+              <div className="animate-sheet-in border-b border-line bg-surface-subtle/60 px-4 py-3 sm:px-5">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSavePreset("home", t.presetHome)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                  >
+                    <Home className="h-3 w-3 text-brts-text" />
+                    {t.presetHome}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSavePreset("work", t.presetWork)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                  >
+                    <Briefcase className="h-3 w-3 text-rmts" />
+                    {t.presetWork}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSavePreset("college", t.presetCollege)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                  >
+                    <GraduationCap className="h-3 w-3 text-amber-ink" />
+                    {t.presetCollege}
+                  </button>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!customLabel.trim()) return;
+                    handleSavePreset("custom", customLabel);
+                  }}
+                  className="mt-2 flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={customLabel}
+                    onChange={(e) => setCustomLabel(e.target.value)}
+                    placeholder={t.customLabelPlaceholder}
+                    className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[12px] text-ink placeholder:text-faint focus:border-ink focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!customLabel.trim()}
+                    className="h-7 rounded-md bg-ink px-2.5 text-[11.5px] font-medium text-surface transition hover:opacity-90 disabled:opacity-40"
+                  >
+                    {t.save}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSavePickerOpen(false);
+                      setCustomLabel("");
+                    }}
+                    className="h-7 rounded-md px-2 text-[11.5px] font-medium text-muted transition hover:text-ink"
+                  >
+                    {t.cancel}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* First bus / last bus / service ended warning banner */}
+            {serviceBannerText && (
+              <div className="flex items-center gap-2 border-b border-amber-ink/15 bg-amber-soft px-4 py-2 text-[12px] font-medium text-amber-ink sm:px-5">
+                <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} />
+                <span>{serviceBannerText}</span>
+              </div>
+            )}
+
+            {itineraries.length === 0 ? (
+              <div className="px-5 py-12 text-center">
+                <p className="text-[13.5px] font-medium text-ink">
+                  {timeMode === "arrive" ? t.noArriveByTitle : t.noRouteTitle}
+                </p>
+                <p className="mt-1 text-[12.5px] text-muted">
+                  {timeMode === "arrive"
+                    ? t.noArriveByBody(formatMinutes(targetMin))
+                    : t.noRouteBody}
+                </p>
+              </div>
+            ) : (
             <div className="divide-y divide-line bg-surface">
               {itineraries.map((it) => {
                 const isSelected = activeItinerary?.id === it.id;
+                const isLastBus =
+                  Boolean(serviceWindow) &&
+                  !it.nextDay &&
+                  !serviceWindow!.serviceEndedToday &&
+                  serviceWindow!.isLastBusSoon &&
+                  it.depMin === serviceWindow!.lastDepMin;
+                const arriveEarlyMin = timeMode === "arrive" ? targetMin - it.arrMin : 0;
+                const alreadyPassed = timeMode === "arrive" && it.depMin < nowMin;
                 return (
                   <div
                     key={it.id}
@@ -323,6 +646,11 @@ export function PlanView({
                               {t.transferWait(it.transferWaitMin)}
                             </span>
                           )}
+                          {isLastBus && (
+                            <span className="rounded-[4px] bg-amber-soft px-1.5 py-0.5 text-[10.5px] font-medium text-amber-ink">
+                              {t.lastBusBadge}
+                            </span>
+                          )}
                         </div>
 
                         <div className="mt-2 font-mono text-[13px] font-medium tabular-nums text-ink">
@@ -336,17 +664,40 @@ export function PlanView({
                       </div>
 
                       <div className="shrink-0 text-right tabular-nums">
-                        <div
-                          className={`text-[14.5px] font-semibold leading-tight tracking-[-0.01em] ${
-                            it.nextDay
-                              ? "text-amber-ink"
-                              : isSelected
-                              ? "text-brts-text"
-                              : "text-ink"
-                          }`}
-                        >
-                          {it.nextDay ? t.tomorrow : formatCountdown(it.waitMin, lang)}
-                        </div>
+                        {timeMode === "arrive" ? (
+                          <>
+                            <div
+                              className={`text-[13.5px] font-semibold leading-tight tracking-[-0.01em] ${
+                                alreadyPassed
+                                  ? "text-amber-ink"
+                                  : isSelected
+                                  ? "text-brts-text"
+                                  : "text-ink"
+                              }`}
+                            >
+                              {t.leaveByPrefix} {formatMinutes(it.depMin)}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-faint">
+                              {alreadyPassed
+                                ? t.alreadyPassed
+                                : arriveEarlyMin > 0
+                                ? t.earlyBy(arriveEarlyMin)
+                                : t.onTime}
+                            </div>
+                          </>
+                        ) : (
+                          <div
+                            className={`text-[14.5px] font-semibold leading-tight tracking-[-0.01em] ${
+                              it.nextDay
+                                ? "text-amber-ink"
+                                : isSelected
+                                ? "text-brts-text"
+                                : "text-ink"
+                            }`}
+                          >
+                            {it.nextDay ? t.tomorrow : formatCountdown(it.waitMin, lang)}
+                          </div>
+                        )}
                       </div>
                     </button>
 
@@ -406,6 +757,7 @@ export function PlanView({
                 );
               })}
             </div>
+            )}
           </div>
         )}
       </section>
