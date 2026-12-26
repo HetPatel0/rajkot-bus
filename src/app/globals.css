@@ -3,8 +3,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--font-geist-sans), var(--font-gujarati), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), var(--font-gujarati), ui-monospace, SFMono-Regular, monospace;
 
   /* Mapped to CSS variables so light & dark swap seamlessly */
   --color-canvas: var(--bg-canvas);

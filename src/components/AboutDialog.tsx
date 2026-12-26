@@ -11,6 +11,7 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { getMessages, type Lang } from "@/lib/i18n";
 import { PROJECT } from "@/lib/project";
 import { formatFeedDate, type TransitMeta } from "@/lib/transit";
 
@@ -18,12 +19,14 @@ interface AboutDialogProps {
   open: boolean;
   onClose: () => void;
   meta: TransitMeta | null;
+  lang: Lang;
 }
 
-export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
+export function AboutDialog({ open, onClose, meta, lang }: AboutDialogProps) {
   const [appUrl, setAppUrl] = useState<string>(PROJECT.siteUrl);
   const [copied, setCopied] = useState(false);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const t = getMessages(lang).about;
 
   useEffect(() => {
     if (!open) return;
@@ -51,7 +54,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
 
   const displayAppUrl = appUrl
     ? appUrl.replace(/^https?:\/\//, "")
-    : "Current deployment";
+    : t.currentDeployment;
 
   async function handleCopy() {
     if (!appUrl) return;
@@ -74,7 +77,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
       {/* Backdrop */}
       <button
         type="button"
-        aria-label="Close about dialog"
+        aria-label={t.closeDialogAria}
         onClick={onClose}
         className="animate-backdrop-in fixed inset-0 bg-ink/25 backdrop-blur-[2px]"
       />
@@ -110,7 +113,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
               >
                 {PROJECT.name}
               </h2>
-              <p className="text-xs text-faint">RMTS &amp; BRTS city transit guide</p>
+              <p className="text-xs text-faint">{t.subtitle}</p>
             </div>
           </div>
 
@@ -118,7 +121,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t.close}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
           >
             <X className="h-4 w-4" />
@@ -128,8 +131,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
         {/* Summary */}
         <div className="px-5 py-4 border-b border-line">
           <p className="text-[13px] leading-relaxed text-ink-secondary">
-            {PROJECT.tagline} Built as a fast, static web app with no accounts,
-            ads, or backend tracking.
+            {t.summary}
           </p>
         </div>
 
@@ -140,7 +142,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
             <div className="flex min-w-0 items-center gap-3">
               <Globe className="h-4 w-4 shrink-0 text-faint" />
               <div className="min-w-0">
-                <div className="text-[13px] font-medium text-ink">App link</div>
+                <div className="text-[13px] font-medium text-ink">{t.appLink}</div>
                 <div className="truncate font-mono text-[11.5px] text-muted">
                   {displayAppUrl}
                 </div>
@@ -157,12 +159,12 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
                     {copied ? (
                       <>
                         <Check className="h-3 w-3 text-brts-text" />
-                        Copied
+                        {t.copied}
                       </>
                     ) : (
                       <>
                         <Copy className="h-3 w-3" />
-                        Copy
+                        {t.copy}
                       </>
                     )}
                   </button>
@@ -170,7 +172,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
                     href={appUrl}
                     target="_blank"
                     rel="noreferrer"
-                    aria-label="Open app link in new tab"
+                    aria-label={t.openLinkAria}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
                   >
                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -191,14 +193,14 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
               <Github className="h-4 w-4 shrink-0 text-faint" />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
-                  <span>Source code on GitHub</span>
+                  <span>{t.githubTitle}</span>
                   <span className="inline-flex items-center gap-0.5 rounded-[4px] bg-amber-soft px-1.5 py-px text-[10.5px] font-medium text-amber-ink">
                     <Star className="h-2.5 w-2.5 fill-current" />
-                    Star
+                    {t.star}
                   </span>
                 </div>
                 <div className="truncate font-mono text-[11.5px] text-muted">
-                  {PROJECT.repoLabel} · give it a star if useful
+                  {t.githubSubtitle(PROJECT.repoLabel)}
                 </div>
               </div>
             </div>
@@ -216,7 +218,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
               <Database className="h-4 w-4 shrink-0 text-faint" />
               <div className="min-w-0">
                 <div className="text-[13px] font-medium text-ink">
-                  Schedule data (GTFS)
+                  {t.gtfsTitle}
                 </div>
                 <div className="truncate font-mono text-[11.5px] text-muted">
                   {PROJECT.dataSourceName} · {PROJECT.mobilityDbId}
@@ -231,33 +233,33 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
         {meta && (
           <dl className="divide-y divide-line border-b border-line px-5 text-[12.5px]">
             <div className="flex items-center justify-between py-2.5">
-              <dt className="text-muted">Routes</dt>
+              <dt className="text-muted">{t.routes}</dt>
               <dd className="tabular-nums font-medium text-ink">
                 {meta.routeCount.toLocaleString()}
-                <span className="font-normal text-faint"> (BRTS &amp; RMTS)</span>
+                <span className="font-normal text-faint"> {t.brtsRmtsParen}</span>
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5">
-              <dt className="text-muted">Stops</dt>
+              <dt className="text-muted">{t.stops}</dt>
               <dd className="tabular-nums font-medium text-ink">
                 {meta.stopCount.toLocaleString()}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5">
-              <dt className="text-muted">Daily trips</dt>
+              <dt className="text-muted">{t.dailyTrips}</dt>
               <dd className="tabular-nums font-medium text-ink">
                 {meta.tripCount.toLocaleString()}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5">
-              <dt className="text-muted">Feed window</dt>
+              <dt className="text-muted">{t.feedWindow}</dt>
               <dd className="tabular-nums font-medium text-ink">
-                {formatFeedDate(meta.feedStart)} – {formatFeedDate(meta.feedEnd)}
+                {formatFeedDate(meta.feedStart, lang)} – {formatFeedDate(meta.feedEnd, lang)}
               </dd>
             </div>
             <div className="flex items-center justify-between py-2.5">
-              <dt className="text-muted">Live bus GPS</dt>
-              <dd className="text-ink-secondary">Scheduled times only</dd>
+              <dt className="text-muted">{t.liveGps}</dt>
+              <dd className="text-ink-secondary">{t.scheduledOnly}</dd>
             </div>
           </dl>
         )}
@@ -265,7 +267,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
         {/* Footer credits */}
         <div className="flex flex-wrap items-center justify-between gap-2 bg-canvas px-5 py-3 text-[11.5px] text-muted">
           <span>
-            By{" "}
+            {t.by}{" "}
             <a
               href={PROJECT.authorUrl}
               target="_blank"
@@ -274,7 +276,7 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
             >
               {PROJECT.author}
             </a>{" "}
-            · {PROJECT.license} License
+            · {t.licenseLabel(PROJECT.license)}
           </span>
           <a
             href={PROJECT.mobilityDbUrl}

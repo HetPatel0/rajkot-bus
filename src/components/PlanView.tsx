@@ -10,6 +10,7 @@ import {
   Repeat,
   RotateCcw,
 } from "lucide-react";
+import { getMessages, type Lang } from "@/lib/i18n";
 import {
   POPULAR_PAIRS,
   formatCountdown,
@@ -25,6 +26,7 @@ import { StopAutocomplete } from "./StopAutocomplete";
 interface PlanViewProps {
   dataset: TransitDataset;
   nowMin: number;
+  lang: Lang;
   fromStop: Stop | null;
   toStop: Stop | null;
   selectedItineraryId: string | null;
@@ -40,6 +42,7 @@ interface PlanViewProps {
 export function PlanView({
   dataset,
   nowMin,
+  lang,
   fromStop,
   toStop,
   selectedItineraryId,
@@ -54,6 +57,7 @@ export function PlanView({
   const [timeMode, setTimeMode] = useState<"now" | "custom">("now");
   const [customTime, setCustomTime] = useState("09:00");
   const fromInputRef = useRef<HTMLInputElement>(null);
+  const t = getMessages(lang).plan;
 
   const departMin = useMemo(() => {
     if (timeMode === "now") return nowMin;
@@ -101,13 +105,13 @@ export function PlanView({
       <section className="px-4 pt-5 pb-4 sm:px-5 border-b border-line bg-surface">
         <div className="mb-3.5 flex items-center justify-between gap-3">
           <h1 className="text-[16px] font-semibold tracking-[-0.025em] text-ink">
-            Plan
+            {t.title}
           </h1>
 
           <div className="flex items-center gap-1.5 text-[12px] text-muted">
             <Clock className="h-3.5 w-3.5 text-faint" strokeWidth={1.75} />
             <label htmlFor="time-mode" className="sr-only">
-              Departure time
+              {t.departureTimeLabel}
             </label>
             <select
               id="time-mode"
@@ -115,15 +119,15 @@ export function PlanView({
               onChange={(e) => setTimeMode(e.target.value as "now" | "custom")}
               className="rounded-md bg-transparent py-0.5 font-medium text-ink-secondary tabular-nums transition hover:text-ink focus:outline-none cursor-pointer"
             >
-              <option value="now">Leave now</option>
-              <option value="custom">Depart at</option>
+              <option value="now">{t.leaveNow}</option>
+              <option value="custom">{t.departAt}</option>
             </select>
             {timeMode === "custom" && (
               <input
                 type="time"
                 value={customTime}
                 onChange={(e) => setCustomTime(e.target.value)}
-                aria-label="Custom departure time"
+                aria-label={t.customTimeAria}
                 className="rounded-md border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
               />
             )}
@@ -140,10 +144,11 @@ export function PlanView({
 
           <StopAutocomplete
             id="from-stop"
-            ariaLabel="Origin stop"
-            placeholder="Origin stop"
+            ariaLabel={t.origin}
+            placeholder={t.origin}
             dataset={dataset}
             value={fromStop}
+            lang={lang}
             inputRef={fromInputRef}
             dotVariant="origin"
             showShortcutHint
@@ -161,8 +166,8 @@ export function PlanView({
             <button
               type="button"
               onClick={handleSwap}
-              title="Swap origin and destination"
-              aria-label="Swap origin and destination"
+              title={t.swapAria}
+              aria-label={t.swapAria}
               className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
             >
               <ArrowDownUp className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -171,10 +176,11 @@ export function PlanView({
 
           <StopAutocomplete
             id="to-stop"
-            ariaLabel="Destination stop"
-            placeholder="Destination stop"
+            ariaLabel={t.destination}
+            placeholder={t.destination}
             dataset={dataset}
             value={toStop}
+            lang={lang}
             dotVariant="destination"
             borderless
             onSelect={(s) => {
@@ -194,7 +200,7 @@ export function PlanView({
             {recentPairs.length > 0 && (
               <div className="border-b border-line">
                 <div className="px-4 pt-4 pb-1.5 sm:px-5">
-                  <h2 className="text-[11.5px] font-medium text-faint">Recent</h2>
+                  <h2 className="text-[11.5px] font-medium text-faint">{t.recent}</h2>
                 </div>
                 <div className="divide-y divide-line/60">
                   {recentPairs.map((pair) => (
@@ -219,7 +225,7 @@ export function PlanView({
             {/* Common routes */}
             <div className="border-b border-line">
               <div className="px-4 pt-4 pb-1.5 sm:px-5">
-                <h2 className="text-[11.5px] font-medium text-faint">Common trips</h2>
+                <h2 className="text-[11.5px] font-medium text-faint">{t.commonTrips}</h2>
               </div>
               <div className="divide-y divide-line/60">
                 {POPULAR_PAIRS.map((pair) => (
@@ -241,8 +247,8 @@ export function PlanView({
             {/* Busiest hubs */}
             <div>
               <div className="flex items-center justify-between px-4 pt-5 pb-1.5 sm:px-5">
-                <h2 className="text-[11.5px] font-medium text-faint">Busiest stops</h2>
-                <span className="text-[11px] text-faint">buses / day</span>
+                <h2 className="text-[11.5px] font-medium text-faint">{t.busiestStops}</h2>
+                <span className="text-[11px] text-faint">{t.busesPerDay}</span>
               </div>
               <div className="divide-y divide-line/70">
                 {dataset.popularStops.slice(0, 6).map((hub) => (
@@ -267,21 +273,21 @@ export function PlanView({
         ) : itineraries.length === 0 ? (
           <div className="px-5 py-12 text-center">
             <p className="text-[13.5px] font-medium text-ink">
-              No direct or 1-transfer route found
+              {t.noRouteTitle}
             </p>
             <p className="mt-1 text-[12.5px] text-muted">
-              Try a major hub nearby such as Trikon Baug or Madhapar Chowk.
+              {t.noRouteBody}
             </p>
           </div>
         ) : (
           <div>
             <div className="flex items-center justify-between border-b border-line bg-canvas px-4 py-2 sm:px-5">
               <span className="text-[11.5px] font-medium text-muted tabular-nums">
-                {itineraries.length} option{itineraries.length === 1 ? "" : "s"}
+                {t.optionsCount(itineraries.length)}
               </span>
               {itineraries[0]?.nextDay && (
                 <span className="rounded-[4px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
-                  Next day
+                  {t.nextDay}
                 </span>
               )}
             </div>
@@ -313,7 +319,7 @@ export function PlanView({
                           {it.kind === "transfer" && (
                             <span className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-ink">
                               <Repeat className="h-3 w-3" />
-                              {it.transferWaitMin}m wait
+                              {t.transferWait(it.transferWaitMin)}
                             </span>
                           )}
                         </div>
@@ -323,7 +329,7 @@ export function PlanView({
                           <span className="mx-1.5 font-sans text-faint">→</span>
                           {formatMinutes(it.arrMin)}
                           <span className="ml-2 font-sans text-[12px] font-normal text-muted">
-                            {it.durationMin} min
+                            {t.durationMin(it.durationMin)}
                           </span>
                         </div>
                       </div>
@@ -338,7 +344,7 @@ export function PlanView({
                               : "text-ink"
                           }`}
                         >
-                          {it.nextDay ? "Tomorrow" : formatCountdown(it.waitMin)}
+                          {it.nextDay ? t.tomorrow : formatCountdown(it.waitMin, lang)}
                         </div>
                       </div>
                     </button>
@@ -374,7 +380,7 @@ export function PlanView({
                                     </button>
                                   </div>
                                   <div className="mt-0.5 text-[11.5px] text-muted">
-                                    {leg.stopsCount} stops · {leg.headsign}
+                                    {t.stopsCount(leg.stopsCount)} · {leg.headsign}
                                   </div>
                                 </div>
                                 <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
@@ -391,7 +397,7 @@ export function PlanView({
                           className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-[11.5px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas lg:hidden"
                         >
                           <MapIcon className="h-3 w-3 text-brts-text" />
-                          View route on map
+                          {t.viewOnMap}
                         </button>
                       </div>
                     )}

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowLeft, Map as MapIcon, Search } from "lucide-react";
+import { getMessages, type Lang } from "@/lib/i18n";
 import {
   estimateHeadway,
   formatMinutes,
@@ -15,6 +16,7 @@ import { RouteBadge } from "./RouteBadge";
 interface RoutesViewProps {
   dataset: TransitDataset;
   nowMin: number;
+  lang: Lang;
   selectedRouteIdx: number | null;
   selectedDirection: number;
   onSelectRoute: (routeIdx: number | null, direction: number) => void;
@@ -25,6 +27,7 @@ interface RoutesViewProps {
 export function RoutesView({
   dataset,
   nowMin,
+  lang,
   selectedRouteIdx,
   selectedDirection,
   onSelectRoute,
@@ -33,6 +36,7 @@ export function RoutesView({
 }: RoutesViewProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"ALL" | "BRTS" | "RMTS" | "FREQ">("ALL");
+  const t = getMessages(lang).routes;
 
   const counts = useMemo(
     () => ({
@@ -91,7 +95,7 @@ export function RoutesView({
               className="inline-flex items-center gap-1 text-[12px] font-medium text-muted transition hover:text-ink"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Routes
+              {t.back}
             </button>
             <button
               type="button"
@@ -99,7 +103,7 @@ export function RoutesView({
               className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
             >
               <MapIcon className="h-3 w-3 text-brts-text" />
-              Map
+              {t.map}
             </button>
           </div>
 
@@ -110,8 +114,8 @@ export function RoutesView({
                 {activeRoute.long}
               </h1>
               <p className="mt-1 font-mono text-[11.5px] tabular-nums text-muted">
-                {activeRoute.trips} trips
-                {headway ? ` · ~${headway}m headway` : ""}
+                {t.trips(activeRoute.trips)}
+                {headway ? ` · ${t.headway(headway)}` : ""}
                 {activeRoute.first !== null && activeRoute.last !== null
                   ? ` · ${formatMinutes(activeRoute.first)}–${formatMinutes(activeRoute.last)}`
                   : ""}
@@ -135,7 +139,7 @@ export function RoutesView({
                         : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
                     }`}
                   >
-                    To {pat?.h || `Direction ${dir}`}
+                    {t.toDirection(pat?.h || t.directionFallback(dir))}
                   </button>
                 );
               })}
@@ -146,8 +150,8 @@ export function RoutesView({
             <div className="mt-4 border-t border-line/70 pt-3">
               <div className="mb-1.5 text-[11px] font-medium text-faint">
                 {nextDepartures.nextDay
-                  ? "Tomorrow's first trips"
-                  : "Next departures from terminus"}
+                  ? t.tomorrowFirstTrips
+                  : t.nextFromTerminus}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {nextDepartures.list.map((t, i) => (
@@ -165,8 +169,8 @@ export function RoutesView({
 
         <div className="px-4 py-4 sm:px-5">
           <div className="mb-3 flex items-center justify-between font-mono text-[11.5px] tabular-nums text-muted">
-            <span>{activePattern.s.length} stops</span>
-            <span>~{activePattern.o[activePattern.o.length - 1]} min total</span>
+            <span>{t.stopsCount(activePattern.s.length)}</span>
+            <span>{t.totalDuration(activePattern.o[activePattern.o.length - 1])}</span>
           </div>
 
           <ol className="relative ml-1.5 border-l border-line-strong pl-5">
@@ -198,7 +202,7 @@ export function RoutesView({
                       {s.name}
                     </button>
                     <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">
-                      +{activePattern.o[i]}m
+                      {t.offsetMin(activePattern.o[i])}
                     </span>
                   </div>
                 </li>
@@ -215,7 +219,7 @@ export function RoutesView({
     <div className="flex flex-col">
       <div className="border-b border-line bg-surface px-4 pt-5 pb-0 sm:px-5">
         <h1 className="mb-3.5 text-[16px] font-semibold tracking-[-0.025em] text-ink">
-          Routes
+          {t.title}
         </h1>
 
         <div className="relative">
@@ -224,8 +228,8 @@ export function RoutesView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Route or stop (e.g. B1, R83, Gondal)"
-            aria-label="Search routes"
+            placeholder={t.searchPlaceholder}
+            aria-label={t.searchAria}
             className="h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           />
           {!query && (
@@ -242,10 +246,10 @@ export function RoutesView({
         <div className="mt-3 flex h-9 items-center gap-4">
           {(
             [
-              ["ALL", "All", counts.ALL],
+              ["ALL", t.all, counts.ALL],
               ["BRTS", "BRTS", counts.BRTS],
               ["RMTS", "RMTS", counts.RMTS],
-              ["FREQ", "Frequent", counts.FREQ],
+              ["FREQ", t.frequent, counts.FREQ],
             ] as const
           ).map(([key, label, count]) => {
             const active = filter === key;
@@ -286,7 +290,7 @@ export function RoutesView({
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-medium text-ink">{r.long}</div>
               <div className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">
-                {r.trips}/day
+                {t.perDay(r.trips)}
                 {r.first !== null && r.last !== null
                   ? ` · ${formatMinutes(r.first)}–${formatMinutes(r.last)}`
                   : ""}
@@ -296,7 +300,7 @@ export function RoutesView({
         ))}
         {filteredRoutes.length === 0 && (
           <div className="px-5 py-10 text-center text-[13px] text-muted">
-            No routes match your search.
+            {t.noMatch}
           </div>
         )}
       </div>

@@ -14,6 +14,7 @@ import {
   Star,
   WifiOff,
 } from "lucide-react";
+import { LANG_STORAGE_KEY, getMessages, type Lang } from "@/lib/i18n";
 import { PROJECT } from "@/lib/project";
 import {
   formatMinutes,
@@ -25,23 +26,32 @@ import {
   type TransitDataset,
 } from "@/lib/transit";
 import { AboutDialog } from "./AboutDialog";
+import { LanguageToggle } from "./LanguageToggle";
 import { PlanView } from "./PlanView";
 import { RoutesView } from "./RoutesView";
 import { StopsView } from "./StopsView";
 import { ThemeToggle, type Theme } from "./ThemeToggle";
 import type { MapSelection } from "./TransitMap";
 
+function MapLoadingFallback() {
+  const [fallbackLang, setFallbackLang] = useState<Lang>("en");
+  useEffect(() => {
+    if (document.documentElement.lang === "gu") setFallbackLang("gu");
+  }, []);
+  return (
+    <div className="map-loading-grid flex h-full w-full items-center justify-center">
+      <span className="rounded-md border border-line bg-surface/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
+        {getMessages(fallbackLang).app.loadingMap}
+      </span>
+    </div>
+  );
+}
+
 const TransitMap = dynamic(
   () => import("./TransitMap").then((m) => m.TransitMap),
   {
     ssr: false,
-    loading: () => (
-      <div className="map-loading-grid flex h-full w-full items-center justify-center">
-        <span className="rounded-md border border-line bg-surface/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
-          Loading map…
-        </span>
-      </div>
-    ),
+    loading: () => <MapLoadingFallback />,
   }
 );
 
@@ -100,21 +110,36 @@ function SidebarSkeleton() {
 
 export function RajkotBusApp() {
   const [dataset, setDataset] = useState<TransitDataset | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>("plan");
   const [nowMin, setNowMin] = useState<number>(() => getIstNowMinutes());
   const [isOffline, setIsOffline] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("light");
+  const [lang, setLang] = useState<Lang>("en");
+  const t = getMessages(lang);
   const railRef = useRef<HTMLElement>(null);
   const railContentRef = useRef<HTMLDivElement>(null);
   const lenisRef = useRef<Lenis | null>(null);
   const mapThemeApplyRef = useRef<((next: Theme) => void) | null>(null);
 
-  // Sync theme state from initial DOM class (set by pre-hydration script)
+  // Sync theme and language state from initial DOM attributes (set by pre-hydration script)
   useEffect(() => {
     const isDark = document.documentElement.classList.contains("dark");
     setTheme(isDark ? "dark" : "light");
+    if (document.documentElement.lang === "gu") {
+      setLang("gu");
+    }
+  }, []);
+
+  const handleToggleLang = useCallback((next: Lang) => {
+    document.documentElement.lang = next;
+    setLang(next);
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
   }, []);
 
   // Lenis smooth scroll: attaches to the left rail on desktop (lg:), window on mobile/tablet
@@ -271,7 +296,7 @@ export function RajkotBusApp() {
       .then((raw) => {
         setDataset(hydrateDataset(raw));
       })
-      .catch((err) => setError(`Could not load Rajkot bus data: ${err.message}`));
+      .catch((err) => setErrorDetail(err instanceof Error ? err.message : String(err)));
 
     const timer = setInterval(() => setNowMin(getIstNowMinutes()), 30_000);
 
@@ -411,7 +436,7 @@ export function RajkotBusApp() {
   ]);
 
   const mapCaption = useMemo(() => {
-    if (!dataset) return "Rajkot · RMTS & BRTS";
+    if (!dataset) return t.app.mapCaptionFallback;
     if (mapSelection.kind === "itinerary") {
       return mapSelection.itinerary.legs.map((l) => l.route.short).join(" → ");
     }
@@ -421,18 +446,21 @@ export function RajkotBusApp() {
     if (mapSelection.kind === "stop") {
       return dataset.stops[mapSelection.stopIdx]?.name ?? "";
     }
-    return `${dataset.meta.stopCount.toLocaleString()} stops · ${dataset.meta.routeCount.toLocaleString()} routes`;
-  }, [dataset, mapSelection]);
+    return t.app.mapCaptionCounts(
+      dataset.meta.stopCount.toLocaleString(),
+      dataset.meta.routeCount.toLocaleString()
+    );
+  }, [dataset, mapSelection, t]);
 
   const primaryTabs: Array<{ key: Exclude<TabKey, "map">; label: string; icon: React.ReactNode }> = [
-    { key: "plan", label: "Plan", icon: <ArrowLeftRight className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
-    { key: "stops", label: "Stops", icon: <MapPin className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
-    { key: "routes", label: "Routes", icon: <List className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
+    { key: "plan", label: t.nav.plan, icon: <ArrowLeftRight className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
+    { key: "stops", label: t.nav.stops, icon: <MapPin className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
+    { key: "routes", label: t.nav.routes, icon: <List className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
   ];
 
   const mobileNavItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     ...primaryTabs,
-    { key: "map", label: "Map", icon: <MapIcon className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
+    { key: "map", label: t.nav.map, icon: <MapIcon className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
   ];
 
   return (
@@ -457,7 +485,7 @@ export function RajkotBusApp() {
 
             {/* Desktop inline tabs (Plan / Stops / Routes — map is always visible on right) */}
             <nav
-              aria-label="Primary navigation"
+              aria-label={t.nav.primaryAria}
               className="hidden lg:flex h-12 items-center gap-5"
             >
               {primaryTabs.map((item) => {
@@ -490,7 +518,7 @@ export function RajkotBusApp() {
 
             {/* Tablet nav includes Map since split view starts at lg */}
             <nav
-              aria-label="Tablet navigation"
+              aria-label={t.nav.tabletAria}
               className="hidden md:flex lg:hidden h-12 items-center gap-5"
             >
               {mobileNavItems.map((item) => {
@@ -522,25 +550,26 @@ export function RajkotBusApp() {
             </nav>
           </div>
 
-          {/* Right utility cluster: offline indicator, clock, theme toggle, GitHub, About */}
+          {/* Right utility cluster: offline indicator, clock, language toggle, theme toggle, GitHub, About */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {isOffline && (
               <span className="inline-flex items-center gap-1 rounded-[5px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
                 <WifiOff className="h-3 w-3" />
-                Offline
+                {t.app.offline}
               </span>
             )}
             <span className="text-[12.5px] font-medium tabular-nums text-ink-secondary pr-1">
               {formatMinutes(nowMin)}
             </span>
             <span aria-hidden="true" className="h-3.5 w-px bg-line mx-0.5" />
-            <ThemeToggle theme={theme} onToggle={handleToggleTheme} />
+            <LanguageToggle lang={lang} onToggle={handleToggleLang} />
+            <ThemeToggle theme={theme} lang={lang} onToggle={handleToggleTheme} />
             <div className="group/gh relative">
               <a
                 href={PROJECT.repoUrl}
                 target="_blank"
                 rel="noreferrer"
-                aria-label="View source code and give it a star on GitHub"
+                aria-label={t.app.githubAria}
                 className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
               >
                 <Github className="h-[15px] w-[15px]" />
@@ -551,26 +580,26 @@ export function RajkotBusApp() {
               >
                 <div className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
                   <Star className="h-3 w-3 fill-amber-400 text-amber-500 shrink-0" />
-                  <span>Star on GitHub</span>
+                  <span>{t.app.githubStarTitle}</span>
                 </div>
                 <p className="mt-0.5 text-[11px] leading-snug text-muted">
-                  Finding this useful? Give{" "}
+                  {t.app.githubStarBodyBefore}
                   <span className="whitespace-nowrap font-mono text-ink-secondary">
                     rajkot-bus
-                  </span>{" "}
-                  a star.
+                  </span>
+                  {t.app.githubStarBodyAfter}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
-              aria-label="About Rajkot Bus and project links"
-              title="About & project links"
+              aria-label={t.app.aboutAria}
+              title={t.app.aboutTitle}
               className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-muted transition hover:bg-surface-subtle hover:text-ink"
             >
               <Info className="h-[14px] w-[14px]" />
-              <span className="hidden sm:inline">About</span>
+              <span className="hidden sm:inline">{t.app.about}</span>
             </button>
           </div>
         </div>
@@ -586,8 +615,10 @@ export function RajkotBusApp() {
           }`}
         >
           <div ref={railContentRef} className="flex min-h-full flex-col">
-          {error ? (
-            <div className="p-6 text-center text-[13px] text-red-700">{error}</div>
+          {errorDetail ? (
+            <div className="p-6 text-center text-[13px] text-red-700">
+              {t.app.loadError(errorDetail)}
+            </div>
           ) : !dataset ? (
             <SidebarSkeleton />
           ) : (
@@ -597,6 +628,7 @@ export function RajkotBusApp() {
                   <PlanView
                     dataset={dataset}
                     nowMin={nowMin}
+                    lang={lang}
                     fromStop={fromStop}
                     toStop={toStop}
                     selectedItineraryId={selectedItinerary?.id ?? null}
@@ -615,6 +647,7 @@ export function RajkotBusApp() {
                 <StopsView
                   dataset={dataset}
                   nowMin={nowMin}
+                  lang={lang}
                   selectedStopIdx={selectedStopIdx}
                   onSelectStop={setSelectedStopIdx}
                   favorites={favorites}
@@ -638,6 +671,7 @@ export function RajkotBusApp() {
                 <RoutesView
                   dataset={dataset}
                   nowMin={nowMin}
+                  lang={lang}
                   selectedRouteIdx={selectedRouteIdx}
                   selectedDirection={selectedDirection}
                   onSelectRoute={(idx, dir) => {
@@ -656,6 +690,7 @@ export function RajkotBusApp() {
                     dataset={dataset}
                     selection={mapSelection}
                     theme={theme}
+                    lang={lang}
                     themeApplyRef={mapThemeApplyRef}
                     onSelectStop={(s) => openStop(s.idx)}
                   />
@@ -666,7 +701,7 @@ export function RajkotBusApp() {
                         <button
                           type="button"
                           onClick={() => setExplicitMapSelection({ kind: "none" })}
-                          aria-label="Reset map view"
+                          aria-label={t.app.resetMapAria}
                           className="pointer-events-auto text-muted hover:text-ink"
                         >
                           <RotateCcw className="h-3 w-3" />
@@ -687,14 +722,14 @@ export function RajkotBusApp() {
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <span>Scheduled times · no live GPS</span>
+                <span>{t.app.footerScheduled}</span>
                 <div className="flex items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setAboutOpen(true)}
                     className="font-medium text-ink-secondary transition hover:text-ink hover:underline"
                   >
-                    About
+                    {t.app.about}
                   </button>
                   <span aria-hidden="true" className="text-line-strong">
                     ·
@@ -731,6 +766,7 @@ export function RajkotBusApp() {
             dataset={dataset}
             selection={mapSelection}
             theme={theme}
+            lang={lang}
             themeApplyRef={mapThemeApplyRef}
             onSelectStop={(s) => openStop(s.idx)}
           />
@@ -745,7 +781,7 @@ export function RajkotBusApp() {
                   if (tab === "stops") setSelectedStopIdx(null);
                   if (tab === "routes") setSelectedRouteIdx(null);
                 }}
-                aria-label="Reset map view"
+                aria-label={t.app.resetMapAria}
                 className="pointer-events-auto text-muted transition hover:text-ink"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -757,7 +793,7 @@ export function RajkotBusApp() {
 
       {/* Mobile bottom tab bar */}
       <nav
-        aria-label="Mobile navigation"
+        aria-label={t.nav.mobileAria}
         className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-4 border-t border-line bg-surface/95 backdrop-blur-md pb-safe md:hidden"
       >
         {mobileNavItems.map((item) => {
@@ -792,6 +828,7 @@ export function RajkotBusApp() {
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         meta={dataset?.meta ?? null}
+        lang={lang}
       />
     </div>
   );

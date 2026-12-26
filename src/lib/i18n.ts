@@ -1,0 +1,487 @@
+export type Lang = "en" | "gu";
+
+export const LANG_STORAGE_KEY = "rajkot-bus:lang:v1";
+
+export interface Messages {
+  langToggle: {
+    ariaLabel: string;
+    title: string;
+  };
+  themeToggle: {
+    toLightAria: string;
+    toDarkAria: string;
+    lightTitle: string;
+    darkTitle: string;
+  };
+  nav: {
+    plan: string;
+    stops: string;
+    routes: string;
+    map: string;
+    primaryAria: string;
+    tabletAria: string;
+    mobileAria: string;
+  };
+  app: {
+    loadingMap: string;
+    loadError: (detail: string) => string;
+    offline: string;
+    githubAria: string;
+    githubStarTitle: string;
+    githubStarBodyBefore: string;
+    githubStarBodyAfter: string;
+    about: string;
+    aboutAria: string;
+    aboutTitle: string;
+    mapCaptionFallback: string;
+    mapCaptionCounts: (stops: string, routes: string) => string;
+    resetMapAria: string;
+    footerScheduled: string;
+  };
+  autocomplete: {
+    clear: (fieldLabel: string) => string;
+    empty: string;
+  };
+  plan: {
+    title: string;
+    departureTimeLabel: string;
+    leaveNow: string;
+    departAt: string;
+    customTimeAria: string;
+    origin: string;
+    destination: string;
+    swapAria: string;
+    recent: string;
+    commonTrips: string;
+    busiestStops: string;
+    busesPerDay: string;
+    noRouteTitle: string;
+    noRouteBody: string;
+    optionsCount: (count: number) => string;
+    nextDay: string;
+    transferWait: (min: number) => string;
+    durationMin: (min: number) => string;
+    tomorrow: string;
+    stopsCount: (count: number) => string;
+    viewOnMap: string;
+  };
+  stops: {
+    title: string;
+    back: string;
+    nearMe: string;
+    locating: string;
+    geoUnsupported: string;
+    geoChecking: string;
+    geoSortedFar: (distance: string) => string;
+    geoSortedNear: string;
+    geoDenied: string;
+    searchPlaceholder: (count: string) => string;
+    searchAria: string;
+    nearestStops: string;
+    stopHeader: string;
+    distanceHeader: string;
+    busesPerDay: string;
+    removeSaved: string;
+    saveStop: string;
+    fromHere: string;
+    toHere: string;
+    map: string;
+    all: string;
+    noDepartures: (filter: "ALL" | "BRTS" | "RMTS") => string;
+    stopsLeft: (count: number) => string;
+    tomorrow: string;
+    noMatch: (query: string) => string;
+  };
+  routes: {
+    title: string;
+    back: string;
+    map: string;
+    searchPlaceholder: string;
+    searchAria: string;
+    all: string;
+    frequent: string;
+    perDay: (count: number) => string;
+    noMatch: string;
+    trips: (count: number) => string;
+    headway: (min: number) => string;
+    toDirection: (headsign: string) => string;
+    directionFallback: (dir: number) => string;
+    tomorrowFirstTrips: string;
+    nextFromTerminus: string;
+    stopsCount: (count: number) => string;
+    totalDuration: (min: number) => string;
+    offsetMin: (min: number) => string;
+  };
+  map: {
+    ariaLabel: string;
+    webglDisabled: string;
+    initError: string;
+    snapping: string;
+    roadPath: string;
+    directLine: string;
+    switchDetailTitle: string;
+    minimal: string;
+    detailed: string;
+    majorHub: string;
+    stop: string;
+    busesPerDay: (count: string) => string;
+    startLabel: string;
+    endLabel: string;
+    boardLabel: string;
+    alightLabel: string;
+    transferLabel: string;
+    waitApprox: (min: number) => string;
+  };
+  about: {
+    closeDialogAria: string;
+    close: string;
+    subtitle: string;
+    summary: string;
+    appLink: string;
+    currentDeployment: string;
+    copy: string;
+    copied: string;
+    openLinkAria: string;
+    githubTitle: string;
+    star: string;
+    githubSubtitle: (repoLabel: string) => string;
+    gtfsTitle: string;
+    routes: string;
+    brtsRmtsParen: string;
+    stops: string;
+    dailyTrips: string;
+    feedWindow: string;
+    liveGps: string;
+    scheduledOnly: string;
+    by: string;
+    licenseLabel: (license: string) => string;
+  };
+}
+
+const en: Messages = {
+  langToggle: {
+    ariaLabel: "Switch language to Gujarati",
+    title: "Switch to ગુજરાતી",
+  },
+  themeToggle: {
+    toLightAria: "Switch to light mode",
+    toDarkAria: "Switch to dark mode",
+    lightTitle: "Light mode",
+    darkTitle: "Dark mode",
+  },
+  nav: {
+    plan: "Plan",
+    stops: "Stops",
+    routes: "Routes",
+    map: "Map",
+    primaryAria: "Primary navigation",
+    tabletAria: "Tablet navigation",
+    mobileAria: "Mobile navigation",
+  },
+  app: {
+    loadingMap: "Loading map…",
+    loadError: (detail) => `Could not load Rajkot bus data: ${detail}`,
+    offline: "Offline",
+    githubAria: "View source code and give it a star on GitHub",
+    githubStarTitle: "Star on GitHub",
+    githubStarBodyBefore: "Finding this useful? Give ",
+    githubStarBodyAfter: " a star.",
+    about: "About",
+    aboutAria: "About Rajkot Bus and project links",
+    aboutTitle: "About & project links",
+    mapCaptionFallback: "Rajkot · RMTS & BRTS",
+    mapCaptionCounts: (stops, routes) => `${stops} stops · ${routes} routes`,
+    resetMapAria: "Reset map view",
+    footerScheduled: "Scheduled times · no live GPS",
+  },
+  autocomplete: {
+    clear: (fieldLabel) => `Clear ${fieldLabel}`,
+    empty: "No matching stop found",
+  },
+  plan: {
+    title: "Plan",
+    departureTimeLabel: "Departure time",
+    leaveNow: "Leave now",
+    departAt: "Depart at",
+    customTimeAria: "Custom departure time",
+    origin: "Origin stop",
+    destination: "Destination stop",
+    swapAria: "Swap origin and destination",
+    recent: "Recent",
+    commonTrips: "Common trips",
+    busiestStops: "Busiest stops",
+    busesPerDay: "buses / day",
+    noRouteTitle: "No direct or 1-transfer route found",
+    noRouteBody: "Try a major hub nearby such as Trikon Baug or Madhapar Chowk.",
+    optionsCount: (count) => `${count} option${count === 1 ? "" : "s"}`,
+    nextDay: "Next day",
+    transferWait: (min) => `${min}m wait`,
+    durationMin: (min) => `${min} min`,
+    tomorrow: "Tomorrow",
+    stopsCount: (count) => `${count} stop${count === 1 ? "" : "s"}`,
+    viewOnMap: "View route on map",
+  },
+  stops: {
+    title: "Stops",
+    back: "Stops",
+    nearMe: "Near me",
+    locating: "Locating…",
+    geoUnsupported: "Geolocation isn't supported in this browser.",
+    geoChecking: "Checking location…",
+    geoSortedFar: (distance) => `Sorted by distance (nearest stop is ${distance} away).`,
+    geoSortedNear: "Sorted by distance from you.",
+    geoDenied: "Location access denied. Showing busiest stops.",
+    searchPlaceholder: (count) => `Search ${count} stops`,
+    searchAria: "Search stops",
+    nearestStops: "Nearest stops",
+    stopHeader: "Stop",
+    distanceHeader: "distance",
+    busesPerDay: "buses / day",
+    removeSaved: "Remove saved stop",
+    saveStop: "Save stop",
+    fromHere: "From here",
+    toHere: "To here",
+    map: "Map",
+    all: "All",
+    noDepartures: (filter) =>
+      filter === "ALL" ? "No departures listed." : `No ${filter} departures listed.`,
+    stopsLeft: (count) => `${count} stop${count === 1 ? "" : "s"} left`,
+    tomorrow: "Tomorrow",
+    noMatch: (query) => `No stops match “${query}”.`,
+  },
+  routes: {
+    title: "Routes",
+    back: "Routes",
+    map: "Map",
+    searchPlaceholder: "Route or stop (e.g. B1, R83, Gondal)",
+    searchAria: "Search routes",
+    all: "All",
+    frequent: "Frequent",
+    perDay: (count) => `${count}/day`,
+    noMatch: "No routes match your search.",
+    trips: (count) => `${count} trips`,
+    headway: (min) => `~${min}m headway`,
+    toDirection: (headsign) => `To ${headsign}`,
+    directionFallback: (dir) => `Direction ${dir}`,
+    tomorrowFirstTrips: "Tomorrow's first trips",
+    nextFromTerminus: "Next departures from terminus",
+    stopsCount: (count) => `${count} stop${count === 1 ? "" : "s"}`,
+    totalDuration: (min) => `~${min} min total`,
+    offsetMin: (min) => `+${min}m`,
+  },
+  map: {
+    ariaLabel: "Rajkot bus stops and routes map",
+    webglDisabled:
+      "WebGL is disabled in this browser. Search, stops, and schedules still work normally.",
+    initError:
+      "Map couldn't initialize here. Search, stops, and schedules still work normally.",
+    snapping: "Snapping…",
+    roadPath: "Road path",
+    directLine: "Direct line",
+    switchDetailTitle: "Switch map detail",
+    minimal: "Minimal",
+    detailed: "Detailed",
+    majorHub: "Major hub",
+    stop: "Stop",
+    busesPerDay: (count) => `${count} buses/day`,
+    startLabel: "Start:",
+    endLabel: "End:",
+    boardLabel: "Board:",
+    alightLabel: "Alight:",
+    transferLabel: "Transfer:",
+    waitApprox: (min) => `Wait ~${min} min`,
+  },
+  about: {
+    closeDialogAria: "Close about dialog",
+    close: "Close",
+    subtitle: "RMTS & BRTS city transit guide",
+    summary:
+      "Minimal, offline-ready route planner and schedule guide for Rajkot's RMTS & BRTS city buses. Built as a fast, static web app with no accounts, ads, or backend tracking.",
+    appLink: "App link",
+    currentDeployment: "Current deployment",
+    copy: "Copy",
+    copied: "Copied",
+    openLinkAria: "Open app link in new tab",
+    githubTitle: "Source code on GitHub",
+    star: "Star",
+    githubSubtitle: (repoLabel) => `${repoLabel} · give it a star if useful`,
+    gtfsTitle: "Schedule data (GTFS)",
+    routes: "Routes",
+    brtsRmtsParen: "(BRTS & RMTS)",
+    stops: "Stops",
+    dailyTrips: "Daily trips",
+    feedWindow: "Feed window",
+    liveGps: "Live bus GPS",
+    scheduledOnly: "Scheduled times only",
+    by: "By",
+    licenseLabel: (license) => `${license} License`,
+  },
+};
+
+const gu: Messages = {
+  langToggle: {
+    ariaLabel: "ભાષા અંગ્રેજી (English) કરો",
+    title: "Switch to English",
+  },
+  themeToggle: {
+    toLightAria: "લાઇટ મોડ ચાલુ કરો",
+    toDarkAria: "ડાર્ક મોડ ચાલુ કરો",
+    lightTitle: "લાઇટ મોડ",
+    darkTitle: "ડાર્ક મોડ",
+  },
+  nav: {
+    plan: "પ્લાન",
+    stops: "સ્ટોપ",
+    routes: "રૂટ",
+    map: "નકશો",
+    primaryAria: "મુખ્ય નેવિગેશન",
+    tabletAria: "ટેબ્લેટ નેવિગેશન",
+    mobileAria: "મોબાઇલ નેવિગેશન",
+  },
+  app: {
+    loadingMap: "નકશો લોડ થઈ રહ્યો છે…",
+    loadError: (detail) => `રાજકોટ બસ ડેટા લોડ થઈ શક્યો નથી: ${detail}`,
+    offline: "ઓફલાઇન",
+    githubAria: "સોર્સ કોડ જુઓ અને GitHub પર સ્ટાર આપો",
+    githubStarTitle: "GitHub પર સ્ટાર આપો",
+    githubStarBodyBefore: "આ એપ ઉપયોગી લાગી? ",
+    githubStarBodyAfter: " ને સ્ટાર આપો.",
+    about: "વિશે",
+    aboutAria: "Rajkot Bus વિશે અને પ્રોજેક્ટ લિંક્સ",
+    aboutTitle: "વિશે અને પ્રોજેક્ટ લિંક્સ",
+    mapCaptionFallback: "રાજકોટ · RMTS અને BRTS",
+    mapCaptionCounts: (stops, routes) => `${stops} સ્ટોપ · ${routes} રૂટ`,
+    resetMapAria: "નકશો રીસેટ કરો",
+    footerScheduled: "સમયપત્રક મુજબ · લાઇવ GPS નથી",
+  },
+  autocomplete: {
+    clear: (fieldLabel) => `${fieldLabel} સાફ કરો`,
+    empty: "મેળ ખાતું કોઈ સ્ટોપ મળ્યું નથી",
+  },
+  plan: {
+    title: "પ્લાન",
+    departureTimeLabel: "ઉપડવાનો સમય",
+    leaveNow: "હમણાં ઉપડો",
+    departAt: "આ સમયે",
+    customTimeAria: "પસંદ કરેલ ઉપડવાનો સમય",
+    origin: "શરૂઆતનું સ્ટોપ",
+    destination: "જવાનું સ્ટોપ",
+    swapAria: "શરૂઆત અને જવાનું સ્ટોપ બદલો",
+    recent: "તાજેતરના",
+    commonTrips: "સામાન્ય મુસાફરી",
+    busiestStops: "સૌથી વ્યસ્ત સ્ટોપ",
+    busesPerDay: "બસ / દિવસ",
+    noRouteTitle: "કોઈ સીધી કે 1-બદલી વાળી બસ મળી નથી",
+    noRouteBody: "નજીકના મુખ્ય સ્ટોપ જેમ કે Trikon Baug અથવા Madhapar Chowk થી પ્રયત્ન કરો.",
+    optionsCount: (count) => `${count} ${count === 1 ? "વિકલ્પ" : "વિકલ્પો"}`,
+    nextDay: "બીજા દિવસે",
+    transferWait: (min) => `${min} મિ. રાહ`,
+    durationMin: (min) => `${min} મિનિટ`,
+    tomorrow: "આવતીકાલે",
+    stopsCount: (count) => `${count} સ્ટોપ`,
+    viewOnMap: "નકશા પર રૂટ જુઓ",
+  },
+  stops: {
+    title: "સ્ટોપ",
+    back: "સ્ટોપ",
+    nearMe: "મારી નજીક",
+    locating: "શોધી રહ્યું છે…",
+    geoUnsupported: "આ બ્રાઉઝરમાં લોકેશન સપોર્ટ નથી.",
+    geoChecking: "લોકેશન ચકાસી રહ્યું છે…",
+    geoSortedFar: (distance) => `અંતર મુજબ ગોઠવેલ (સૌથી નજીકનું સ્ટોપ ${distance} દૂર છે).`,
+    geoSortedNear: "તમારાથી અંતર મુજબ ગોઠવેલ.",
+    geoDenied: "લોકેશનની પરવાનગી નથી મળી. સૌથી વ્યસ્ત સ્ટોપ બતાવી રહ્યા છીએ.",
+    searchPlaceholder: (count) => `${count} સ્ટોપ શોધો`,
+    searchAria: "સ્ટોપ શોધો",
+    nearestStops: "નજીકના સ્ટોપ",
+    stopHeader: "સ્ટોપ",
+    distanceHeader: "અંતર",
+    busesPerDay: "બસ / દિવસ",
+    removeSaved: "સાચવેલ સ્ટોપ દૂર કરો",
+    saveStop: "સ્ટોપ સાચવો",
+    fromHere: "અહીંથી",
+    toHere: "અહીં સુધી",
+    map: "નકશો",
+    all: "બધા",
+    noDepartures: (filter) =>
+      filter === "ALL"
+        ? "કોઈ ઉપડતી બસ નોંધાયેલ નથી."
+        : `કોઈ ${filter} બસ નોંધાયેલ નથી.`,
+    stopsLeft: (count) => `${count} સ્ટોપ બાકી`,
+    tomorrow: "આવતીકાલે",
+    noMatch: (query) => `“${query}” સાથે મેળ ખાતું કોઈ સ્ટોપ નથી.`,
+  },
+  routes: {
+    title: "રૂટ",
+    back: "રૂટ",
+    map: "નકશો",
+    searchPlaceholder: "રૂટ કે સ્ટોપ (દા.ત. B1, R83, Gondal)",
+    searchAria: "રૂટ શોધો",
+    all: "બધા",
+    frequent: "વધુ ફેરા",
+    perDay: (count) => `${count}/દિવસ`,
+    noMatch: "તમારી શોધ મુજબ કોઈ રૂટ મળ્યો નથી.",
+    trips: (count) => `${count} ફેરા`,
+    headway: (min) => `દર ~${min} મિ. એ`,
+    toDirection: (headsign) => `${headsign} તરફ`,
+    directionFallback: (dir) => `દિશા ${dir}`,
+    tomorrowFirstTrips: "આવતીકાલની પહેલી બસો",
+    nextFromTerminus: "શરૂઆતના સ્ટેશનથી આગામી બસો",
+    stopsCount: (count) => `${count} સ્ટોપ`,
+    totalDuration: (min) => `કુલ ~${min} મિનિટ`,
+    offsetMin: (min) => `+${min} મિ.`,
+  },
+  map: {
+    ariaLabel: "રાજકોટ બસ સ્ટોપ અને રૂટનો નકશો",
+    webglDisabled:
+      "આ બ્રાઉઝરમાં WebGL બંધ છે. શોધ, સ્ટોપ અને સમયપત્રક સામાન્ય રીતે કામ કરશે.",
+    initError:
+      "અહીં નકશો લોડ થઈ શક્યો નથી. શોધ, સ્ટોપ અને સમયપત્રક સામાન્ય રીતે કામ કરશે.",
+    snapping: "રસ્તા મુજબ ગોઠવાય છે…",
+    roadPath: "રસ્તા મુજબ",
+    directLine: "સીધી રેખા",
+    switchDetailTitle: "નકશાની વિગત બદલો",
+    minimal: "સાદો",
+    detailed: "વિગતવાર",
+    majorHub: "મુખ્ય સ્ટોપ",
+    stop: "સ્ટોપ",
+    busesPerDay: (count) => `${count} બસ/દિવસ`,
+    startLabel: "શરૂઆત:",
+    endLabel: "અંત:",
+    boardLabel: "બેસવાનું:",
+    alightLabel: "ઉતરવાનું:",
+    transferLabel: "બદલી:",
+    waitApprox: (min) => `~${min} મિ. રાહ`,
+  },
+  about: {
+    closeDialogAria: "વિશે વિન્ડો બંધ કરો",
+    close: "બંધ કરો",
+    subtitle: "RMTS અને BRTS શહેર બસ માર્ગદર્શિકા",
+    summary:
+      "રાજકોટની RMTS અને BRTS બસો માટે સરળ, ઓફલાઇન-તૈયાર રૂટ પ્લાનર અને સમયપત્રક. કોઈ એકાઉન્ટ, જાહેરાત કે બેકએન્ડ ટ્રેકિંગ વગરની ઝડપી સ્ટેટિક વેબ એપ.",
+    appLink: "એપ લિંક",
+    currentDeployment: "હાલની લિંક",
+    copy: "કોપી",
+    copied: "કોપી થયું",
+    openLinkAria: "એપ લિંક નવી ટેબમાં ખોલો",
+    githubTitle: "GitHub પર સોર્સ કોડ",
+    star: "સ્ટાર",
+    githubSubtitle: (repoLabel) => `${repoLabel} · ઉપયોગી લાગે તો સ્ટાર આપો`,
+    gtfsTitle: "સમયપત્રક ડેટા (GTFS)",
+    routes: "રૂટ",
+    brtsRmtsParen: "(BRTS અને RMTS)",
+    stops: "સ્ટોપ",
+    dailyTrips: "દૈનિક ફેરા",
+    feedWindow: "ડેટા સમયગાળો",
+    liveGps: "લાઇવ બસ GPS",
+    scheduledOnly: "ફક્ત સમયપત્રક મુજબ",
+    by: "બનાવનાર:",
+    licenseLabel: (license) => `${license} લાઇસન્સ`,
+  },
+};
+
+export const MESSAGES: Record<Lang, Messages> = { en, gu };
+
+export function getMessages(lang: Lang): Messages {
+  return MESSAGES[lang];
+}

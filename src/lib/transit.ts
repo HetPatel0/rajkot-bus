@@ -1,3 +1,5 @@
+import type { Lang } from "./i18n";
+
 export interface TransitMeta {
   agency: string;
   agencyUrl: string;
@@ -204,7 +206,14 @@ export function formatMinutesShort(totalMin: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-export function formatCountdown(waitMin: number): string {
+export function formatCountdown(waitMin: number, lang: Lang = "en"): string {
+  if (lang === "gu") {
+    if (waitMin <= 0) return "હમણાં";
+    if (waitMin < 60) return `${waitMin} મિનિટ`;
+    const h = Math.floor(waitMin / 60);
+    const m = waitMin % 60;
+    return m === 0 ? `${h} કલાક` : `${h} ક. ${m} મિ.`;
+  }
   if (waitMin <= 0) return "Now";
   if (waitMin < 60) return `${waitMin} min`;
   const h = Math.floor(waitMin / 60);
@@ -212,12 +221,15 @@ export function formatCountdown(waitMin: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-export function formatFeedDate(yyyymmdd: string): string {
+export function formatFeedDate(yyyymmdd: string, lang: Lang = "en"): string {
   if (yyyymmdd.length !== 8) return yyyymmdd;
   const y = yyyymmdd.slice(0, 4);
   const m = Number(yyyymmdd.slice(4, 6));
   const d = Number(yyyymmdd.slice(6, 8));
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const months =
+    lang === "gu"
+      ? ["જાન્યુ", "ફેબ્રુ", "માર્ચ", "એપ્રિલ", "મે", "જૂન", "જુલાઈ", "ઓગસ્ટ", "સપ્ટે", "ઓક્ટો", "નવે", "ડિસે"]
+      : ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `${d} ${months[m - 1] ?? ""} ${y}`;
 }
 
@@ -232,7 +244,11 @@ export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: 
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export function formatDistance(meters: number): string {
+export function formatDistance(meters: number, lang: Lang = "en"): string {
+  if (lang === "gu") {
+    if (meters < 1000) return `${Math.round(meters)} મી`;
+    return `${(meters / 1000).toFixed(1)} કિમી`;
+  }
   if (meters < 1000) return `${Math.round(meters)} m`;
   return `${(meters / 1000).toFixed(1)} km`;
 }

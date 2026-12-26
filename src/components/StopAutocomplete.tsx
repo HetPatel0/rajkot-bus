@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { getMessages, type Lang } from "@/lib/i18n";
 import { searchStops, type Stop, type TransitDataset } from "@/lib/transit";
 
 interface StopAutocompleteProps {
@@ -11,6 +12,7 @@ interface StopAutocompleteProps {
   dataset: TransitDataset;
   value: Stop | null;
   onSelect: (stop: Stop | null) => void;
+  lang: Lang;
   dotVariant?: "origin" | "destination";
   inputRef?: React.RefObject<HTMLInputElement | null>;
   showShortcutHint?: boolean;
@@ -25,11 +27,13 @@ export function StopAutocomplete({
   dataset,
   value,
   onSelect,
+  lang,
   dotVariant = "origin",
   inputRef,
   showShortcutHint = false,
   borderless = false,
 }: StopAutocompleteProps) {
+  const t = getMessages(lang).autocomplete;
   const [query, setQuery] = useState(value?.name ?? "");
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -149,7 +153,7 @@ export function StopAutocomplete({
               setOpen(true);
               inputRef?.current?.focus();
             }}
-            aria-label={`Clear ${ariaLabel}`}
+            aria-label={t.clear(ariaLabel)}
             className={`absolute flex h-7 w-7 items-center justify-center rounded-md text-faint transition hover:bg-surface-subtle hover:text-ink ${
               borderless ? "right-11" : "right-1.5"
             }`}
@@ -178,7 +182,7 @@ export function StopAutocomplete({
         >
           {suggestions.length === 0 ? (
             <li className="px-3 py-3 text-center text-xs text-muted">
-              No matching stop found
+              {t.empty}
             </li>
           ) : (
             suggestions.map((stop, idx) => (

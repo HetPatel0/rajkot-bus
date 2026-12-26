@@ -10,6 +10,7 @@ import {
   Search,
   Star,
 } from "lucide-react";
+import { getMessages, type Lang } from "@/lib/i18n";
 import {
   formatCountdown,
   formatDistance,
@@ -22,9 +23,18 @@ import {
 } from "@/lib/transit";
 import { RouteBadge } from "./RouteBadge";
 
+type GeoStatus =
+  | { kind: "none" }
+  | { kind: "unsupported" }
+  | { kind: "checking" }
+  | { kind: "sorted-far"; meters: number }
+  | { kind: "sorted-near" }
+  | { kind: "denied" };
+
 interface StopsViewProps {
   dataset: TransitDataset;
   nowMin: number;
+  lang: Lang;
   selectedStopIdx: number | null;
   onSelectStop: (stopIdx: number | null) => void;
   favorites: number[];
@@ -38,6 +48,7 @@ interface StopsViewProps {
 export function StopsView({
   dataset,
   nowMin,
+  lang,
   selectedStopIdx,
   onSelectStop,
   favorites,
@@ -50,8 +61,9 @@ export function StopsView({
   const [query, setQuery] = useState("");
   const [depFilter, setDepFilter] = useState<"ALL" | "BRTS" | "RMTS">("ALL");
   const [userPos, setUserPos] = useState<{ lat: number; lon: number } | null>(null);
-  const [geoMsg, setGeoMsg] = useState<string | null>(null);
+  const [geoStatus, setGeoStatus] = useState<GeoStatus>({ kind: "none" });
   const [locating, setLocating] = useState(false);
+  const t = getMessages(lang).stops;
 
   const stopsList = useMemo(() => {
     const q = normalizeText(query);
@@ -86,11 +98,11 @@ export function StopsView({
 
   function handleLocate() {
     if (!navigator.geolocation) {
-      setGeoMsg("Geolocation isn't supported in this browser.");
+      setGeoStatus({ kind: "unsupported" });
       return;
     }
     setLocating(true);
-    setGeoMsg("Checking location…");
+    setGeoStatus({ kind: "checking" });
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setUserPos({ lat: pos.coords.latitude, lon: pos.coords.longitude });
@@ -98,19 +110,32 @@ export function StopsView({
         const nearest = dataset.stops
           .map((s) => haversineMeters(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon))
           .sort((a, b) => a - b)[0];
-        setGeoMsg(
+        setGeoStatus(
           nearest > 25000
-            ? `Sorted by distance (nearest stop is ${formatDistance(nearest)} away).`
-            : "Sorted by distance from you."
+            ? { kind: "sorted-far", meters: nearest }
+            : { kind: "sorted-near" }
         );
       },
       () => {
         setLocating(false);
-        setGeoMsg("Location access denied. Showing busiest stops.");
+        setGeoStatus({ kind: "denied" });
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   }
+
+  const geoMsg =
+    geoStatus.kind === "unsupported"
+      ? t.geoUnsupported
+      : geoStatus.kind === "checking"
+      ? t.geoChecking
+      : geoStatus.kind === "sorted-far"
+      ? t.geoSortedFar(formatDistance(geoStatus.meters, lang))
+      : geoStatus.kind === "sorted-near"
+      ? t.geoSortedNear
+      : geoStatus.kind === "denied"
+      ? t.geoDenied
+      : null;
 
   // Detail board when a stop is selected
   if (activeStop) {
@@ -124,7 +149,7 @@ export function StopsView({
             className="mb-3 inline-flex items-center gap-1 text-[12px] font-medium text-muted transition hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Stops
+            {t.back}
           </button>
 
           <div className="flex items-start justify-between gap-3">
@@ -133,13 +158,13 @@ export function StopsView({
                 {activeStop.name}
               </h1>
               <p className="mt-0.5 font-mono text-[11.5px] tabular-nums text-muted">
-                #{activeStop.id} · {activeStop.trips.toLocaleString()} buses / day
+                #{activeStop.id} · {activeStop.trips.toLocaleString()} {t.busesPerDay}
               </p>
             </div>
             <button
               type="button"
               onClick={() => onToggleFavorite(activeStop.idx)}
-              aria-label={isFav ? "Remove saved stop" : "Save stop"}
+              aria-label={isFav ? t.removeSaved : t.saveStop}
               aria-pressed={isFav}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${
                 isFav
@@ -158,14 +183,14 @@ export function StopsView({
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-ink px-3 text-[12px] font-medium text-surface transition hover:opacity-90"
             >
               <Navigation className="h-3 w-3" />
-              From here
+              {t.fromHere}
             </button>
             <button
               type="button"
               onClick={() => onPlanTo(activeStop)}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
             >
-              To here
+              {t.toHere}
             </button>
             <button
               type="button"
@@ -173,7 +198,7 @@ export function StopsView({
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
             >
               <MapIcon className="h-3 w-3 text-brts-text" />
-              Map
+              {t.map}
             </button>
           </div>
         </div>
@@ -181,18 +206,18 @@ export function StopsView({
         {/* Hairline underline filter bar */}
         <div className="flex h-10 items-center justify-between border-b border-line bg-canvas px-4 sm:px-5">
           <div className="flex h-full items-center gap-4">
-            {(["ALL", "BRTS", "RMTS"] as const).map((t) => {
-              const active = depFilter === t;
+            {(["ALL", "BRTS", "RMTS"] as const).map((depType) => {
+              const active = depFilter === depType;
               return (
                 <button
-                  key={t}
+                  key={depType}
                   type="button"
-                  onClick={() => setDepFilter(t)}
+                  onClick={() => setDepFilter(depType)}
                   className={`relative flex h-full items-center text-[12px] transition ${
                     active ? "font-medium text-ink" : "text-muted hover:text-ink"
                   }`}
                 >
-                  {t === "ALL" ? "All" : t}
+                  {depType === "ALL" ? t.all : depType}
                   {active && (
                     <span
                       aria-hidden="true"
@@ -212,7 +237,7 @@ export function StopsView({
         <div className="divide-y divide-line">
           {departures.length === 0 ? (
             <p className="px-5 py-10 text-center text-[13px] text-muted">
-              No {depFilter === "ALL" ? "" : depFilter} departures listed.
+              {t.noDepartures(depFilter)}
             </p>
           ) : (
             departures.map((d, i) => (
@@ -229,7 +254,7 @@ export function StopsView({
                       {d.headsign}
                     </div>
                     <div className="text-[11.5px] text-muted tabular-nums">
-                      {d.stopsRemaining} stops left
+                      {t.stopsLeft(d.stopsRemaining)}
                     </div>
                   </div>
                 </div>
@@ -239,7 +264,7 @@ export function StopsView({
                       d.nextDay ? "text-amber-ink" : d.waitMin <= 10 ? "text-brts-text" : "text-ink"
                     }`}
                   >
-                    {d.nextDay ? "Tomorrow" : formatCountdown(d.waitMin)}
+                    {d.nextDay ? t.tomorrow : formatCountdown(d.waitMin, lang)}
                   </div>
                   <div className="font-mono text-[11px] text-faint">
                     {formatMinutes(d.depMin)}
@@ -259,7 +284,7 @@ export function StopsView({
       <div className="border-b border-line bg-surface px-4 pt-5 pb-4 sm:px-5">
         <div className="mb-3.5 flex items-center justify-between gap-3">
           <h1 className="text-[16px] font-semibold tracking-[-0.025em] text-ink">
-            Stops
+            {t.title}
           </h1>
           <button
             type="button"
@@ -268,7 +293,7 @@ export function StopsView({
             className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink disabled:opacity-60"
           >
             <LocateFixed className="h-3.5 w-3.5 text-brts-text" />
-            {locating ? "Locating…" : "Near me"}
+            {locating ? t.locating : t.nearMe}
           </button>
         </div>
 
@@ -278,8 +303,8 @@ export function StopsView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Search ${dataset.meta.stopCount.toLocaleString()} stops`}
-            aria-label="Search stops"
+            placeholder={t.searchPlaceholder(dataset.meta.stopCount.toLocaleString())}
+            aria-label={t.searchAria}
             className="h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           />
           {!query && (
@@ -316,8 +341,8 @@ export function StopsView({
       </div>
 
       <div className="flex items-center justify-between border-b border-line bg-canvas px-4 py-1.5 text-[11px] text-faint sm:px-5">
-        <span>{userPos ? "Nearest stops" : "Stop"}</span>
-        <span>{userPos ? "distance" : "buses / day"}</span>
+        <span>{userPos ? t.nearestStops : t.stopHeader}</span>
+        <span>{userPos ? t.distanceHeader : t.busesPerDay}</span>
       </div>
 
       <div className="divide-y divide-line/70 bg-surface">
@@ -337,14 +362,14 @@ export function StopsView({
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-muted">
-              {dist !== null ? formatDistance(dist) : stop.trips.toLocaleString()}
+              {dist !== null ? formatDistance(dist, lang) : stop.trips.toLocaleString()}
               <ChevronRight className="h-3.5 w-3.5 text-faint transition group-hover:text-ink" />
             </span>
           </button>
         ))}
         {stopsList.length === 0 && (
           <div className="px-5 py-10 text-center text-[13px] text-muted">
-            No stops match &ldquo;{query}&rdquo;.
+            {t.noMatch(query)}
           </div>
         )}
       </div>

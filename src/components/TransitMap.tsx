@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { Layers } from "lucide-react";
+import { getMessages, type Lang, type Messages } from "@/lib/i18n";
 import positronStyleBase from "@/lib/map-styles/positron.json";
 import { applyMinimalMapTheme, applyOverlayTheme } from "@/lib/map-theme";
 
@@ -117,6 +118,7 @@ interface TransitMapProps {
   onSelectStop?: (stop: Stop) => void;
   className?: string;
   theme?: "light" | "dark";
+  lang?: Lang;
   /** Registers an instant synchronous theme-paint handler so View Transitions capture the new map frame atomically. */
   themeApplyRef?: React.MutableRefObject<((next: "light" | "dark") => void) | null>;
 }
@@ -179,18 +181,24 @@ export function TransitMap({
   onSelectStop,
   className = "h-full w-full",
   theme = "light",
+  lang = "en",
   themeApplyRef,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const activePopupRef = useRef<maplibregl.Popup | null>(null);
+  const popupRenderersRef = useRef<
+    Array<{ popup: maplibregl.Popup; render: (m: Messages["map"]) => string }>
+  >([]);
   const onSelectStopRef = useRef(onSelectStop);
   onSelectStopRef.current = onSelectStop;
   const datasetRef = useRef(dataset);
   datasetRef.current = dataset;
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const appliedStyleModeRef = useRef<MapStyleKey>("positron");
   const appliedDetailedThemeRef = useRef<"light" | "dark" | null>(null);
   const hadSelectionRef = useRef(false);
@@ -200,7 +208,8 @@ export function TransitMap({
   const [styleKey, setStyleKey] = useState<MapStyleKey>("positron");
   const [mapReady, setMapReady] = useState(false);
   const [snappedStatus, setSnappedStatus] = useState<"idle" | "snapping" | "road" | "direct">("idle");
-  const [webglError, setWebglError] = useState<string | null>(null);
+  const [webglErrorKind, setWebglErrorKind] = useState<"webgl" | "generic" | null>(null);
+  const t = getMessages(lang).map;
 
   if (dataset && allStopsGeoRef.current === EMPTY_FC) {
     allStopsGeoRef.current = buildStopsGeo(dataset);
@@ -354,11 +363,7 @@ export function TransitMap({
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
-      setWebglError(
-        msg.toLowerCase().includes("webgl")
-          ? "WebGL is disabled in this browser. Search, stops, and schedules still work normally."
-          : "Map couldn't initialize here. Search, stops, and schedules still work normally."
-      );
+      setWebglErrorKind(msg.toLowerCase().includes("webgl") ? "webgl" : "generic");
       return;
     }
 
@@ -377,11 +382,14 @@ export function TransitMap({
       const [lng, lat] = f.geometry.coordinates as [number, number];
       const name = String(f.properties?.name ?? "");
       const trips = Number(f.properties?.trips ?? 0);
+      const mt = getMessages(langRef.current).map;
       hoverPopup
         .setLngLat([lng, lat])
         .setHTML(
           `<div style="font-weight:600;line-height:1.25;color:var(--fg-ink)">${name}</div>${
-            trips ? `<div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${trips.toLocaleString()} buses/day</div>` : ""
+            trips
+              ? `<div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${mt.busesPerDay(trips.toLocaleString())}</div>`
+              : ""
           }`
         )
         .addTo(map);
@@ -444,6 +452,7 @@ export function TransitMap({
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       activePopupRef.current?.remove();
+      popupRenderersRef.current = [];
       map.remove();
       mapRef.current = null;
       setMapReady(false);
@@ -506,6 +515,14 @@ export function TransitMap({
     }
   }, [styleKey, theme, mapReady]);
 
+  // Refresh active/attached popup copy when language changes without re-flying the map
+  useEffect(() => {
+    const mt = getMessages(lang).map;
+    for (const entry of popupRenderersRef.current) {
+      entry.popup.setHTML(entry.render(mt));
+    }
+  }, [lang]);
+
   // Render active selection (stop / route / itinerary) + async OSRM road snapping
   useEffect(() => {
     const map = mapRef.current;
@@ -516,6 +533,7 @@ export function TransitMap({
     markersRef.current = [];
     activePopupRef.current?.remove();
     activePopupRef.current = null;
+    popupRenderersRef.current = [];
 
     const lineSrc = map.getSource("route-legs") as maplibregl.GeoJSONSource | undefined;
     const stopSrc = map.getSource("route-stops") as maplibregl.GeoJSONSource | undefined;
@@ -549,12 +567,13 @@ export function TransitMap({
         .addTo(map);
       markersRef.current.push(marker);
 
+      const renderStopHtml = (mt: Messages["map"]) =>
+        `<div style="font-weight:600;color:var(--fg-ink)">${s.name}</div><div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${mt.busesPerDay(s.trips.toLocaleString())}</div>`;
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false })
         .setLngLat([s.lon, s.lat])
-        .setHTML(
-          `<div style="font-weight:600;color:var(--fg-ink)">${s.name}</div><div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${s.trips.toLocaleString()} buses/day</div>`
-        )
+        .setHTML(renderStopHtml(getMessages(langRef.current).map))
         .addTo(map);
+      popupRenderersRef.current.push({ popup, render: renderStopHtml });
       activePopupRef.current = popup;
 
       map.flyTo({ center: [s.lon, s.lat], zoom: 14.8, duration: 550 });
@@ -605,14 +624,23 @@ export function TransitMap({
 
       const start = stops[0];
       const end = stops[stops.length - 1];
+      const mt = getMessages(langRef.current).map;
+      const renderStart = (m: Messages["map"]) => `<strong>${m.startLabel}</strong> ${start.name}`;
+      const renderEnd = (m: Messages["map"]) => `<strong>${m.endLabel}</strong> ${end.name}`;
+      const startPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderStart(mt));
+      const endPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderEnd(mt));
+      popupRenderersRef.current.push(
+        { popup: startPopup, render: renderStart },
+        { popup: endPopup, render: renderEnd }
+      );
       markersRef.current.push(
         new maplibregl.Marker({ element: createPinElement("start") })
           .setLngLat([start.lon, start.lat])
-          .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML(`<strong>Start:</strong> ${start.name}`))
+          .setPopup(startPopup)
           .addTo(map),
         new maplibregl.Marker({ element: createPinElement("end") })
           .setLngLat([end.lon, end.lat])
-          .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML(`<strong>End:</strong> ${end.name}`))
+          .setPopup(endPopup)
           .addTo(map)
       );
 
@@ -664,27 +692,37 @@ export function TransitMap({
       const lastArr = legStops[legStops.length - 1];
       const end = lastArr[lastArr.length - 1];
 
+      const mt = getMessages(langRef.current).map;
+      const renderBoard = (m: Messages["map"]) => `<strong>${m.boardLabel}</strong> ${start.name}`;
+      const renderAlight = (m: Messages["map"]) => `<strong>${m.alightLabel}</strong> ${end.name}`;
+      const boardPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderBoard(mt));
+      const alightPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderAlight(mt));
+      popupRenderersRef.current.push(
+        { popup: boardPopup, render: renderBoard },
+        { popup: alightPopup, render: renderAlight }
+      );
+
       markersRef.current.push(
         new maplibregl.Marker({ element: createPinElement("start") })
           .setLngLat([start.lon, start.lat])
-          .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML(`<strong>Board:</strong> ${start.name}`))
+          .setPopup(boardPopup)
           .addTo(map),
         new maplibregl.Marker({ element: createPinElement("end") })
           .setLngLat([end.lon, end.lat])
-          .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML(`<strong>Alight:</strong> ${end.name}`))
+          .setPopup(alightPopup)
           .addTo(map)
       );
 
       if (itinerary.transferStopIdx !== null) {
         const xfer = dataset.stops[itinerary.transferStopIdx];
+        const renderXfer = (m: Messages["map"]) =>
+          `<strong>${m.transferLabel}</strong> ${xfer.name}<br/><span style="font-size:11px;color:var(--fg-muted)">${m.waitApprox(itinerary.transferWaitMin)}</span>`;
+        const xferPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderXfer(mt));
+        popupRenderersRef.current.push({ popup: xferPopup, render: renderXfer });
         markersRef.current.push(
           new maplibregl.Marker({ element: createPinElement("transfer") })
             .setLngLat([xfer.lon, xfer.lat])
-            .setPopup(
-              new maplibregl.Popup({ offset: 12 }).setHTML(
-                `<strong>Transfer:</strong> ${xfer.name}<br/><span style="font-size:11px;color:var(--fg-muted)">Wait ~${itinerary.transferWaitMin} min</span>`
-              )
-            )
+            .setPopup(xferPopup)
             .addTo(map)
         );
       }
@@ -713,37 +751,37 @@ export function TransitMap({
     }
   }, [dataset, selection, mapReady]);
 
-  if (webglError) {
+  if (webglErrorKind) {
     return (
       <div className={`flex items-center justify-center bg-surface-subtle p-6 text-center text-sm text-muted ${className}`}>
-        {webglError}
+        {webglErrorKind === "webgl" ? t.webglDisabled : t.initError}
       </div>
     );
   }
 
   return (
     <div className={`map-loading-grid relative overflow-hidden ${className}`}>
-      <div ref={containerRef} className="h-full w-full" aria-label="Rajkot bus stops and routes map" />
+      <div ref={containerRef} className="h-full w-full" aria-label={t.ariaLabel} />
 
       {/* Swiss hairline map style toggle + road-snap indicator */}
       <div className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1.5">
         {snappedStatus !== "idle" && (
           <span className="rounded-md border border-line bg-surface/92 px-2 py-1 text-[11px] font-medium text-muted backdrop-blur-md">
             {snappedStatus === "snapping"
-              ? "Snapping…"
+              ? t.snapping
               : snappedStatus === "road"
-              ? "Road path"
-              : "Direct line"}
+              ? t.roadPath
+              : t.directLine}
           </span>
         )}
         <button
           type="button"
           onClick={() => setStyleKey((k) => (k === "positron" ? "liberty" : "positron"))}
           className="pointer-events-auto inline-flex items-center gap-1.5 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface backdrop-blur-md"
-          title="Switch map detail"
+          title={t.switchDetailTitle}
         >
           <Layers className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
-          {styleKey === "positron" ? "Minimal" : "Detailed"}
+          {styleKey === "positron" ? t.minimal : t.detailed}
         </button>
       </div>
 
@@ -751,12 +789,12 @@ export function TransitMap({
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md">
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brts" />
-          {selection.kind === "none" ? "Major hub" : "BRTS"}
+          {selection.kind === "none" ? t.majorHub : "BRTS"}
         </span>
         {selection.kind === "none" ? (
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted" />
-            Stop
+            {t.stop}
           </span>
         ) : (
           <span className="inline-flex items-center gap-1.5">

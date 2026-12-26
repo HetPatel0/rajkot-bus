@@ -1,16 +1,19 @@
 "use client";
 
 import { Moon, Sun } from "lucide-react";
+import { getMessages, type Lang } from "@/lib/i18n";
 
 export type Theme = "light" | "dark";
 
 interface ThemeToggleProps {
   theme: Theme;
+  lang: Lang;
   onToggle: (next: Theme, origin?: { x: number; y: number }) => void;
 }
 
-export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
+export function ThemeToggle({ theme, lang, onToggle }: ThemeToggleProps) {
   const isDark = theme === "dark";
+  const t = getMessages(lang).themeToggle;
 
   function handleClick(e: React.MouseEvent<HTMLButtonElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -23,8 +26,8 @@ export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
     <button
       type="button"
       onClick={handleClick}
-      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-      title={isDark ? "Light mode" : "Dark mode"}
+      aria-label={isDark ? t.toLightAria : t.toDarkAria}
+      title={isDark ? t.lightTitle : t.darkTitle}
       className="relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
     >
       <Sun
