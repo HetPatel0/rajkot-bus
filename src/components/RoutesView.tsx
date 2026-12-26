@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, Map as MapIcon, Search } from "lucide-react";
 import { getMessages, type Lang } from "@/lib/i18n";
+import { localizeStopName } from "@/lib/stops-gu";
 import {
   estimateHeadway,
   formatMinutes,
@@ -49,12 +50,18 @@ export function RoutesView({
   );
 
   const filteredRoutes = useMemo(() => {
+    const rawQ = query.trim().toLowerCase();
     const q = normalizeText(query);
+    const hasQuery = rawQ.length > 0;
     return dataset.routes.filter((r) => {
       if (filter === "BRTS" && r.type !== "BRTS") return false;
       if (filter === "RMTS" && r.type !== "RMTS") return false;
       if (filter === "FREQ" && r.trips < 40) return false;
-      if (q && !r.norm.includes(q)) return false;
+      if (hasQuery) {
+        const enMatch = q.length > 0 && r.norm.includes(q);
+        const guMatch = r.searchGu.includes(rawQ);
+        if (!enMatch && !guMatch) return false;
+      }
       return true;
     });
   }, [dataset, query, filter]);
@@ -111,7 +118,7 @@ export function RoutesView({
             <RouteBadge short={activeRoute.short} type={activeRoute.type} size="lg" />
             <div className="min-w-0">
               <h1 className="text-[15.5px] font-semibold leading-snug tracking-[-0.02em] text-ink">
-                {activeRoute.long}
+                {lang === "gu" ? activeRoute.longGu : activeRoute.long}
               </h1>
               <p className="mt-1 font-mono text-[11.5px] tabular-nums text-muted">
                 {t.trips(activeRoute.trips)}
@@ -139,7 +146,9 @@ export function RoutesView({
                         : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
                     }`}
                   >
-                    {t.toDirection(pat?.h || t.directionFallback(dir))}
+                    {t.toDirection(
+                      pat?.h ? localizeStopName(pat.h, lang) : t.directionFallback(dir)
+                    )}
                   </button>
                 );
               })}
@@ -199,7 +208,7 @@ export function RoutesView({
                         isFirst || isLast ? "font-semibold text-ink" : "text-ink-secondary"
                       }`}
                     >
-                      {s.name}
+                      {localizeStopName(s.name, lang)}
                     </button>
                     <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">
                       {t.offsetMin(activePattern.o[i])}
@@ -288,7 +297,9 @@ export function RoutesView({
           >
             <RouteBadge short={r.short} type={r.type} />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium text-ink">{r.long}</div>
+              <div className="truncate text-[13px] font-medium text-ink">
+                {lang === "gu" ? r.longGu : r.long}
+              </div>
               <div className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">
                 {t.perDay(r.trips)}
                 {r.first !== null && r.last !== null

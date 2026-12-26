@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { Layers } from "lucide-react";
 import { getMessages, type Lang, type Messages } from "@/lib/i18n";
+import { localizeStopName } from "@/lib/stops-gu";
 import positronStyleBase from "@/lib/map-styles/positron.json";
 import { applyMinimalMapTheme, applyOverlayTheme } from "@/lib/map-theme";
 
@@ -189,7 +190,7 @@ export function TransitMap({
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const activePopupRef = useRef<maplibregl.Popup | null>(null);
   const popupRenderersRef = useRef<
-    Array<{ popup: maplibregl.Popup; render: (m: Messages["map"]) => string }>
+    Array<{ popup: maplibregl.Popup; render: (m: Messages["map"], l: Lang) => string }>
   >([]);
   const onSelectStopRef = useRef(onSelectStop);
   onSelectStopRef.current = onSelectStop;
@@ -382,11 +383,12 @@ export function TransitMap({
       const [lng, lat] = f.geometry.coordinates as [number, number];
       const name = String(f.properties?.name ?? "");
       const trips = Number(f.properties?.trips ?? 0);
-      const mt = getMessages(langRef.current).map;
+      const currentLang = langRef.current;
+      const mt = getMessages(currentLang).map;
       hoverPopup
         .setLngLat([lng, lat])
         .setHTML(
-          `<div style="font-weight:600;line-height:1.25;color:var(--fg-ink)">${name}</div>${
+          `<div style="font-weight:600;line-height:1.25;color:var(--fg-ink)">${localizeStopName(name, currentLang)}</div>${
             trips
               ? `<div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${mt.busesPerDay(trips.toLocaleString())}</div>`
               : ""
@@ -519,7 +521,7 @@ export function TransitMap({
   useEffect(() => {
     const mt = getMessages(lang).map;
     for (const entry of popupRenderersRef.current) {
-      entry.popup.setHTML(entry.render(mt));
+      entry.popup.setHTML(entry.render(mt, lang));
     }
   }, [lang]);
 
@@ -567,11 +569,11 @@ export function TransitMap({
         .addTo(map);
       markersRef.current.push(marker);
 
-      const renderStopHtml = (mt: Messages["map"]) =>
-        `<div style="font-weight:600;color:var(--fg-ink)">${s.name}</div><div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${mt.busesPerDay(s.trips.toLocaleString())}</div>`;
+      const renderStopHtml = (mt: Messages["map"], l: Lang) =>
+        `<div style="font-weight:600;color:var(--fg-ink)">${localizeStopName(s.name, l)}</div><div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${mt.busesPerDay(s.trips.toLocaleString())}</div>`;
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false })
         .setLngLat([s.lon, s.lat])
-        .setHTML(renderStopHtml(getMessages(langRef.current).map))
+        .setHTML(renderStopHtml(getMessages(langRef.current).map, langRef.current))
         .addTo(map);
       popupRenderersRef.current.push({ popup, render: renderStopHtml });
       activePopupRef.current = popup;
@@ -625,10 +627,13 @@ export function TransitMap({
       const start = stops[0];
       const end = stops[stops.length - 1];
       const mt = getMessages(langRef.current).map;
-      const renderStart = (m: Messages["map"]) => `<strong>${m.startLabel}</strong> ${start.name}`;
-      const renderEnd = (m: Messages["map"]) => `<strong>${m.endLabel}</strong> ${end.name}`;
-      const startPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderStart(mt));
-      const endPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderEnd(mt));
+      const curLang = langRef.current;
+      const renderStart = (m: Messages["map"], l: Lang) =>
+        `<strong>${m.startLabel}</strong> ${localizeStopName(start.name, l)}`;
+      const renderEnd = (m: Messages["map"], l: Lang) =>
+        `<strong>${m.endLabel}</strong> ${localizeStopName(end.name, l)}`;
+      const startPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderStart(mt, curLang));
+      const endPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderEnd(mt, curLang));
       popupRenderersRef.current.push(
         { popup: startPopup, render: renderStart },
         { popup: endPopup, render: renderEnd }
@@ -693,10 +698,13 @@ export function TransitMap({
       const end = lastArr[lastArr.length - 1];
 
       const mt = getMessages(langRef.current).map;
-      const renderBoard = (m: Messages["map"]) => `<strong>${m.boardLabel}</strong> ${start.name}`;
-      const renderAlight = (m: Messages["map"]) => `<strong>${m.alightLabel}</strong> ${end.name}`;
-      const boardPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderBoard(mt));
-      const alightPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderAlight(mt));
+      const curLang = langRef.current;
+      const renderBoard = (m: Messages["map"], l: Lang) =>
+        `<strong>${m.boardLabel}</strong> ${localizeStopName(start.name, l)}`;
+      const renderAlight = (m: Messages["map"], l: Lang) =>
+        `<strong>${m.alightLabel}</strong> ${localizeStopName(end.name, l)}`;
+      const boardPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderBoard(mt, curLang));
+      const alightPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderAlight(mt, curLang));
       popupRenderersRef.current.push(
         { popup: boardPopup, render: renderBoard },
         { popup: alightPopup, render: renderAlight }
@@ -715,9 +723,9 @@ export function TransitMap({
 
       if (itinerary.transferStopIdx !== null) {
         const xfer = dataset.stops[itinerary.transferStopIdx];
-        const renderXfer = (m: Messages["map"]) =>
-          `<strong>${m.transferLabel}</strong> ${xfer.name}<br/><span style="font-size:11px;color:var(--fg-muted)">${m.waitApprox(itinerary.transferWaitMin)}</span>`;
-        const xferPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderXfer(mt));
+        const renderXfer = (m: Messages["map"], l: Lang) =>
+          `<strong>${m.transferLabel}</strong> ${localizeStopName(xfer.name, l)}<br/><span style="font-size:11px;color:var(--fg-muted)">${m.waitApprox(itinerary.transferWaitMin)}</span>`;
+        const xferPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderXfer(mt, curLang));
         popupRenderersRef.current.push({ popup: xferPopup, render: renderXfer });
         markersRef.current.push(
           new maplibregl.Marker({ element: createPinElement("transfer") })

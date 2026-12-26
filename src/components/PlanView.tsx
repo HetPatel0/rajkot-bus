@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getMessages, type Lang } from "@/lib/i18n";
+import { localizeStopName } from "@/lib/stops-gu";
 import {
   POPULAR_PAIRS,
   formatCountdown,
@@ -212,9 +213,9 @@ export function PlanView({
                     >
                       <RotateCcw className="h-3.5 w-3.5 shrink-0 text-faint" />
                       <span className="truncate font-medium">
-                        {pair.from}
+                        {localizeStopName(pair.from, lang)}
                         <span className="mx-1.5 text-faint">→</span>
-                        {pair.to}
+                        {localizeStopName(pair.to, lang)}
                       </span>
                     </button>
                   ))}
@@ -236,7 +237,7 @@ export function PlanView({
                     className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
                   >
                     <span className="truncate text-[13px] font-medium text-ink">
-                      {pair.label}
+                      {lang === "gu" ? pair.labelGu : pair.label}
                     </span>
                     <ArrowRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
                   </button>
@@ -259,7 +260,7 @@ export function PlanView({
                     className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
                   >
                     <span className="truncate text-[13.5px] font-medium text-ink">
-                      {hub.name}
+                      {localizeStopName(hub.name, lang)}
                     </span>
                     <span className="flex shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-muted">
                       {hub.trips.toLocaleString()}
@@ -368,7 +369,7 @@ export function PlanView({
                                       onClick={() => onOpenStop(sFrom.idx)}
                                       className="hover:underline"
                                     >
-                                      {sFrom.name}
+                                      {localizeStopName(sFrom.name, lang)}
                                     </button>
                                     <span className="mx-1 text-faint">→</span>
                                     <button
@@ -376,11 +377,11 @@ export function PlanView({
                                       onClick={() => onOpenStop(sTo.idx)}
                                       className="hover:underline"
                                     >
-                                      {sTo.name}
+                                      {localizeStopName(sTo.name, lang)}
                                     </button>
                                   </div>
                                   <div className="mt-0.5 text-[11.5px] text-muted">
-                                    {t.stopsCount(leg.stopsCount)} · {leg.headsign}
+                                    {t.stopsCount(leg.stopsCount)} · {localizeStopName(leg.headsign, lang)}
                                   </div>
                                 </div>
                                 <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">

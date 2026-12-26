@@ -11,6 +11,7 @@ import {
   Star,
 } from "lucide-react";
 import { getMessages, type Lang } from "@/lib/i18n";
+import { localizeStopName } from "@/lib/stops-gu";
 import {
   formatCountdown,
   formatDistance,
@@ -66,7 +67,9 @@ export function StopsView({
   const t = getMessages(lang).stops;
 
   const stopsList = useMemo(() => {
+    const rawQ = query.trim().toLowerCase();
     const q = normalizeText(query);
+    const hasQuery = rawQ.length > 0;
     const seen = new Set<string>();
     const items: Array<{ stop: Stop; dist: number | null }> = [];
 
@@ -80,7 +83,11 @@ export function StopsView({
       : dataset.popularStops.map((stop) => ({ stop, dist: null as number | null }));
 
     for (const item of source) {
-      if (q && !item.stop.norm.includes(q)) continue;
+      if (hasQuery) {
+        const enMatch = q.length > 0 && item.stop.norm.includes(q);
+        const guMatch = item.stop.nameGu.toLowerCase().includes(rawQ);
+        if (!enMatch && !guMatch) continue;
+      }
       if (seen.has(item.stop.norm)) continue;
       seen.add(item.stop.norm);
       items.push(item);
@@ -155,7 +162,7 @@ export function StopsView({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h1 className="text-[17px] font-semibold tracking-[-0.025em] text-ink">
-                {activeStop.name}
+                {localizeStopName(activeStop.name, lang)}
               </h1>
               <p className="mt-0.5 font-mono text-[11.5px] tabular-nums text-muted">
                 #{activeStop.id} · {activeStop.trips.toLocaleString()} {t.busesPerDay}
@@ -251,7 +258,7 @@ export function StopsView({
                   <RouteBadge short={d.route.short} type={d.route.type} />
                   <div className="min-w-0">
                     <div className="truncate text-[13px] font-medium text-ink">
-                      {d.headsign}
+                      {localizeStopName(d.headsign, lang)}
                     </div>
                     <div className="text-[11.5px] text-muted tabular-nums">
                       {t.stopsLeft(d.stopsRemaining)}
@@ -332,7 +339,7 @@ export function StopsView({
                   className="inline-flex items-center gap-1 rounded-[5px] border border-amber-ink/25 bg-amber-soft px-2 py-0.5 text-[11.5px] font-medium text-amber-ink transition hover:opacity-85"
                 >
                   <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
-                  {s.name}
+                  {localizeStopName(s.name, lang)}
                 </button>
               );
             })}
@@ -358,7 +365,7 @@ export function StopsView({
                 <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-500" />
               )}
               <span className="truncate text-[13.5px] font-medium text-ink">
-                {stop.name}
+                {localizeStopName(stop.name, lang)}
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-muted">

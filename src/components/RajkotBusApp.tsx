@@ -15,6 +15,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { LANG_STORAGE_KEY, getMessages, type Lang } from "@/lib/i18n";
+import { localizeStopName } from "@/lib/stops-gu";
 import { PROJECT } from "@/lib/project";
 import {
   formatMinutes,
@@ -441,16 +442,17 @@ export function RajkotBusApp() {
       return mapSelection.itinerary.legs.map((l) => l.route.short).join(" → ");
     }
     if (mapSelection.kind === "route") {
-      return `${mapSelection.route.short} · ${mapSelection.route.long}`;
+      return `${mapSelection.route.short} · ${lang === "gu" ? mapSelection.route.longGu : mapSelection.route.long}`;
     }
     if (mapSelection.kind === "stop") {
-      return dataset.stops[mapSelection.stopIdx]?.name ?? "";
+      const stopName = dataset.stops[mapSelection.stopIdx]?.name;
+      return stopName ? localizeStopName(stopName, lang) : "";
     }
     return t.app.mapCaptionCounts(
       dataset.meta.stopCount.toLocaleString(),
       dataset.meta.routeCount.toLocaleString()
     );
-  }, [dataset, mapSelection, t]);
+  }, [dataset, mapSelection, t, lang]);
 
   const primaryTabs: Array<{ key: Exclude<TabKey, "map">; label: string; icon: React.ReactNode }> = [
     { key: "plan", label: t.nav.plan, icon: <ArrowLeftRight className="h-[18px] w-[18px]" strokeWidth={1.75} /> },

@@ -372,7 +372,7 @@ const gu: Messages = {
     busiestStops: "સૌથી વ્યસ્ત સ્ટોપ",
     busesPerDay: "બસ / દિવસ",
     noRouteTitle: "કોઈ સીધી કે 1-બદલી વાળી બસ મળી નથી",
-    noRouteBody: "નજીકના મુખ્ય સ્ટોપ જેમ કે Trikon Baug અથવા Madhapar Chowk થી પ્રયત્ન કરો.",
+    noRouteBody: "નજીકના મુખ્ય સ્ટોપ જેમ કે ત્રિકોણ બાગ અથવા માધાપર ચોક થી પ્રયત્ન કરો.",
     optionsCount: (count) => `${count} ${count === 1 ? "વિકલ્પ" : "વિકલ્પો"}`,
     nextDay: "બીજા દિવસે",
     transferWait: (min) => `${min} મિ. રાહ`,

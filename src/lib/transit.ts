@@ -1,4 +1,5 @@
 import type { Lang } from "./i18n";
+import { localizeRouteLong, localizeStopName } from "./stops-gu";
 
 export interface TransitMeta {
   agency: string;
@@ -20,6 +21,7 @@ export interface Stop {
   idx: number;
   id: string;
   name: string;
+  nameGu: string;
   lat: number;
   lon: number;
   trips: number;
@@ -31,6 +33,7 @@ export interface RouteInfo {
   id: string;
   short: string;
   long: string;
+  longGu: string;
   type: "BRTS" | "RMTS";
   trips: number;
   first: number | null;
@@ -38,6 +41,7 @@ export interface RouteInfo {
   headsigns: string[];
   patterns: number[];
   norm: string;
+  searchGu: string;
 }
 
 export interface Pattern {
@@ -116,10 +120,10 @@ interface RawPayload {
 }
 
 export const POPULAR_PAIRS = [
-  { label: "Trikon Baug → AIIMS", from: "Trikon Baug", to: "Aiims Hospital" },
-  { label: "Madhapar → Gondal (BRTS)", from: "Madhapar Chowk", to: "Gondal Chowk (Brts)" },
-  { label: "Station → University", from: "Junction Railway Station", to: "Saurashtra University" },
-  { label: "Aji Dam → Trikon Baug", from: "Ajidam", to: "Trikon Baug" },
+  { label: "Trikon Baug → AIIMS", labelGu: "ત્રિકોણ બાગ → એઈમ્સ", from: "Trikon Baug", to: "Aiims Hospital" },
+  { label: "Madhapar → Gondal (BRTS)", labelGu: "માધાપર → ગોંડલ (BRTS)", from: "Madhapar Chowk", to: "Gondal Chowk (Brts)" },
+  { label: "Station → University", labelGu: "સ્ટેશન → યુનિવર્સિટી", from: "Junction Railway Station", to: "Saurashtra University" },
+  { label: "Aji Dam → Trikon Baug", labelGu: "આજી ડેમ → ત્રિકોણ બાગ", from: "Ajidam", to: "Trikon Baug" },
 ];
 
 export function normalizeText(str: string): string {
@@ -131,17 +135,24 @@ export function hydrateDataset(raw: RawPayload): TransitDataset {
     idx,
     id: s[0],
     name: s[1],
+    nameGu: localizeStopName(s[1], "gu"),
     lat: s[2],
     lon: s[3],
     trips: s[4] ?? 0,
     norm: normalizeText(s[1]),
   }));
 
-  const routes: RouteInfo[] = raw.routes.map((r, idx) => ({
-    ...r,
-    idx,
-    norm: normalizeText(`${r.short} ${r.long} ${r.headsigns.join(" ")}`),
-  }));
+  const routes: RouteInfo[] = raw.routes.map((r, idx) => {
+    const longGu = localizeRouteLong(r.long, "gu");
+    const headsignsGu = r.headsigns.map((h) => localizeStopName(h, "gu")).join(" ");
+    return {
+      ...r,
+      idx,
+      longGu,
+      norm: normalizeText(`${r.short} ${r.long} ${r.headsigns.join(" ")}`),
+      searchGu: `${r.short} ${longGu} ${headsignsGu}`.toLowerCase(),
+    };
+  });
 
   const stopPatterns: Array<Array<{ p: number; pos: number }>> = Array.from(
     { length: stops.length },
@@ -291,26 +302,37 @@ export function expandStopGroup(ds: TransitDataset, stopIdx: number, radiusMeter
 
 /** Deduplicated stop list for autocomplete/search (keeps highest-trip representative per name). */
 export function searchStops(ds: TransitDataset, query: string, limit = 12): Stop[] {
+  const rawQ = query.trim().toLowerCase();
   const q = normalizeText(query);
+  const hasQuery = rawQ.length > 0;
   const seen = new Set<string>();
   const exactPrefix: Stop[] = [];
   const wordPrefix: Stop[] = [];
   const substring: Stop[] = [];
 
   for (const s of ds.popularStops) {
-    if (q) {
-      if (!s.norm.includes(q)) continue;
+    if (hasQuery) {
+      const enMatch = q.length > 0 && s.norm.includes(q);
+      const guMatch = s.nameGu.toLowerCase().includes(rawQ);
+      if (!enMatch && !guMatch) continue;
     }
     if (seen.has(s.norm)) continue;
     seen.add(s.norm);
-    if (!q || s.norm.startsWith(q)) {
+    if (
+      !hasQuery ||
+      (q.length > 0 && s.norm.startsWith(q)) ||
+      s.nameGu.toLowerCase().startsWith(rawQ)
+    ) {
       exactPrefix.push(s);
-    } else if (s.norm.split(" ").some((w) => w.startsWith(q))) {
+    } else if (
+      (q.length > 0 && s.norm.split(" ").some((w) => w.startsWith(q))) ||
+      s.nameGu.toLowerCase().split(/[\s/()-]+/).some((w) => w.startsWith(rawQ))
+    ) {
       wordPrefix.push(s);
     } else {
       substring.push(s);
     }
-    if (exactPrefix.length >= limit && !q) break;
+    if (exactPrefix.length >= limit && !hasQuery) break;
   }
 
   return [...exactPrefix, ...wordPrefix, ...substring].slice(0, limit);

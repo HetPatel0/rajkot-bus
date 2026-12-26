@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { getMessages, type Lang } from "@/lib/i18n";
+import { localizeStopName } from "@/lib/stops-gu";
 import { searchStops, type Stop, type TransitDataset } from "@/lib/transit";
 
 interface StopAutocompleteProps {
@@ -34,7 +35,8 @@ export function StopAutocomplete({
   borderless = false,
 }: StopAutocompleteProps) {
   const t = getMessages(lang).autocomplete;
-  const [query, setQuery] = useState(value?.name ?? "");
+  const displayName = value ? localizeStopName(value.name, lang) : "";
+  const [query, setQuery] = useState(displayName);
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -42,21 +44,24 @@ export function StopAutocomplete({
   const listboxId = useId();
 
   useEffect(() => {
-    setQuery(value?.name ?? "");
-  }, [value]);
+    setQuery(value ? localizeStopName(value.name, lang) : "");
+  }, [value, lang]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
-        if (value && query !== value.name) {
-          setQuery(value.name);
+        if (value) {
+          const expected = localizeStopName(value.name, lang);
+          if (query !== expected) {
+            setQuery(expected);
+          }
         }
       }
     }
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
-  }, [value, query]);
+  }, [value, query, lang]);
 
   const suggestions = useMemo(
     () => searchStops(dataset, open ? query : "", 10),
@@ -73,7 +78,7 @@ export function StopAutocomplete({
 
   function choose(stop: Stop) {
     onSelect(stop);
-    setQuery(stop.name);
+    setQuery(localizeStopName(stop.name, lang));
     setOpen(false);
   }
 
@@ -204,7 +209,9 @@ export function StopAutocomplete({
                       : "text-ink-secondary hover:bg-surface-subtle/60"
                   }`}
                 >
-                  <span className="truncate font-medium">{stop.name}</span>
+                  <span className="truncate font-medium">
+                    {localizeStopName(stop.name, lang)}
+                  </span>
                   <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">
                     {stop.trips.toLocaleString()}
                   </span>
