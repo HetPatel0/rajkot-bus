@@ -108,6 +108,42 @@ export interface JourneyLeg {
   stopIndices: number[];
 }
 
+export interface WalkInfo {
+  fromStopIdx: number;
+  toStopIdx: number;
+  meters: number;
+  minutes: number;
+}
+
+export interface UserLocation {
+  lat: number;
+  lon: number;
+  accuracy?: number;
+}
+
+export type GeoStatus =
+  | { kind: "none" }
+  | { kind: "unsupported" }
+  | { kind: "checking" }
+  | { kind: "sorted-far"; meters: number }
+  | { kind: "sorted-near" }
+  | { kind: "denied" };
+
+export type TripModeFilter = "all" | "direct" | "brts";
+export type TripSortMode = "fastest" | "fewest_stops";
+
+export interface PlanOptions {
+  mode?: TripModeFilter;
+  sort?: TripSortMode;
+}
+
+export const WALK_SPEED_M_PER_MIN = 80;
+export const WALK_RADIUS_METERS = 350;
+
+export function estimateWalkMinutes(meters: number): number {
+  return Math.max(1, Math.ceil(meters / WALK_SPEED_M_PER_MIN));
+}
+
 export interface Itinerary {
   id: string;
   kind: "direct" | "transfer";
@@ -119,6 +155,12 @@ export interface Itinerary {
   transferWaitMin: number;
   transferStopIdx: number | null;
   nextDay: boolean;
+  /** Non-null when rider should walk from requested origin to a nearby boarding stop. */
+  walkFrom: WalkInfo | null;
+  /** Non-null when rider should walk from alighting stop to requested destination. */
+  walkTo: WalkInfo | null;
+  /** Total bus stops ridden across all legs. */
+  totalStops: number;
 }
 
 export interface JourneyServiceWindow {
@@ -560,35 +602,122 @@ export function getStopDepartures(
   return results.slice(0, limit);
 }
 
+function makeWalkInfo(
+  ds: TransitDataset,
+  fromIdx: number,
+  toIdx: number
+): WalkInfo | null {
+  if (fromIdx === toIdx) return null;
+  const a = ds.stops[fromIdx];
+  const b = ds.stops[toIdx];
+  if (!a || !b) return null;
+  const meters = haversineMeters(a.lat, a.lon, b.lat, b.lon);
+  // Suppress tiny opposite-side hops between platforms that share the same stop name.
+  if (a.norm === b.norm && meters < 80) return null;
+  if (meters < 30) return null;
+  return {
+    fromStopIdx: fromIdx,
+    toStopIdx: toIdx,
+    meters: Math.round(meters),
+    minutes: estimateWalkMinutes(meters),
+  };
+}
+
+function getWalkPenalty(walkFrom: WalkInfo | null, walkTo: WalkInfo | null): number {
+  return (
+    (walkFrom ? 2 + walkFrom.minutes * 0.4 : 0) +
+    (walkTo ? 2 + walkTo.minutes * 0.4 : 0)
+  );
+}
+
+function isSaneWalkCombo(
+  directDist: number,
+  walkFrom: WalkInfo | null,
+  walkTo: WalkInfo | null
+): boolean {
+  if (!walkFrom && !walkTo) return true;
+  if (directDist >= 1200) return true;
+  const totalWalk = (walkFrom?.meters ?? 0) + (walkTo?.meters ?? 0);
+  return totalWalk < directDist * 0.85;
+}
+
+function resolvePlanGroups(
+  ds: TransitDataset,
+  fromStopIdx: number,
+  toStopIdx: number
+): { fromGroup: number[]; toGroup: number[]; directDist: number } | null {
+  const origin = ds.stops[fromStopIdx];
+  const dest = ds.stops[toStopIdx];
+  if (!origin || !dest) return null;
+  if (fromStopIdx === toStopIdx || origin.norm === dest.norm) return null;
+
+  const directDist = haversineMeters(origin.lat, origin.lon, dest.lat, dest.lon);
+  const walkRadius = directDist < 450 ? 100 : WALK_RADIUS_METERS;
+
+  const fromGroup = expandStopGroup(ds, fromStopIdx, walkRadius).filter(
+    (idx) => idx !== toStopIdx && ds.stops[idx]?.norm !== dest.norm
+  );
+  const toGroup = expandStopGroup(ds, toStopIdx, walkRadius).filter(
+    (idx) => idx !== fromStopIdx && ds.stops[idx]?.norm !== origin.norm
+  );
+
+  if (!fromGroup.length || !toGroup.length) return null;
+  return { fromGroup, toGroup, directDist };
+}
+
 /**
  * Find direct and 1-transfer itineraries between origin and destination stop groups.
- * Automatically checks nearby same-name platforms within ~180m so opposite-side stops match.
+ * Expands up to ~350 m around origin and destination so better buses from nearby stops
+ * surface with explicit walk-time hints, while penalizing unnecessary walks.
  */
 export function planJourneys(
   ds: TransitDataset,
   fromStopIdx: number,
   toStopIdx: number,
   fromMin: number,
-  maxResults = 12
+  maxResults = 12,
+  options: PlanOptions = {}
 ): Itinerary[] {
-  const fromGroup = expandStopGroup(ds, fromStopIdx, 180);
-  const toGroup = expandStopGroup(ds, toStopIdx, 180);
+  const mode: TripModeFilter = options.mode ?? "all";
+  const sort: TripSortMode = options.sort ?? "fastest";
+  const groups = resolvePlanGroups(ds, fromStopIdx, toStopIdx);
+  if (!groups) return [];
+
+  const { fromGroup, toGroup, directDist } = groups;
   const fromSet = new Set(fromGroup);
   const toSet = new Set(toGroup);
+  const routeAllowed = (route: RouteInfo) => mode !== "brts" || route.type === "BRTS";
 
-  if (fromGroup.some((s) => toSet.has(s))) return [];
+  // Precompute walk info for each origin/destination candidate once.
+  const walkFromMap = new Map<number, WalkInfo | null>();
+  for (const sIdx of fromGroup) {
+    walkFromMap.set(sIdx, makeWalkInfo(ds, fromStopIdx, sIdx));
+  }
+  const walkToMap = new Map<number, WalkInfo | null>();
+  for (const dIdx of toGroup) {
+    walkToMap.set(dIdx, makeWalkInfo(ds, dIdx, toStopIdx));
+  }
 
   // 1) Direct itineraries
-  const directBest = new Map<string, Itinerary>();
+  const directBest = new Map<string, { it: Itinerary; score: number }>();
 
   const collectDirect = (allowNextDay: boolean) => {
-    const queryMin = allowNextDay ? 0 : fromMin;
     for (const sIdx of fromGroup) {
+      const walkFrom = walkFromMap.get(sIdx) ?? null;
+      const walkFromMin = walkFrom?.minutes ?? 0;
+      const queryMin = allowNextDay ? walkFromMin : fromMin + walkFromMin;
+
       for (const { p: pIdx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
         const pat = ds.patterns[pIdx];
+        const route = ds.routes[pat.r];
+        if (!routeAllowed(route)) continue;
+
         for (let toPos = fromPos + 1; toPos < pat.s.length; toPos++) {
           const destIdx = pat.s[toPos];
-          if (!toSet.has(destIdx)) continue;
+          if (!toSet.has(destIdx) || destIdx === sIdx) continue;
+
+          const walkTo = walkToMap.get(destIdx) ?? null;
+          if (!isSaneWalkCombo(directDist, walkFrom, walkTo)) continue;
 
           const depOffset = pat.o[fromPos];
           const arrOffset = pat.o[toPos];
@@ -596,8 +725,10 @@ export function planJourneys(
           if (dep === null) continue;
           const arr = dep + (arrOffset - depOffset);
           const wait = allowNextDay ? 1440 - fromMin + dep : dep - fromMin;
-          const route = ds.routes[pat.r];
           const routeKey = `${route.idx}:${pat.d}`;
+          const stopsCount = toPos - fromPos;
+          const score =
+            wait + (arr - dep) + (walkTo?.minutes ?? 0) + getWalkPenalty(walkFrom, walkTo);
 
           const cand: Itinerary = {
             id: `D-${route.short}-${dep}-${arr}-${sIdx}-${destIdx}`,
@@ -613,7 +744,7 @@ export function planJourneys(
                 toStopIdx: destIdx,
                 depMin: dep,
                 arrMin: arr,
-                stopsCount: toPos - fromPos,
+                stopsCount,
                 stopIndices: pat.s.slice(fromPos, toPos + 1),
               },
             ],
@@ -624,11 +755,14 @@ export function planJourneys(
             transferWaitMin: 0,
             transferStopIdx: null,
             nextDay: allowNextDay,
+            walkFrom,
+            walkTo,
+            totalStops: stopsCount,
           };
 
           const existing = directBest.get(routeKey);
-          if (!existing || cand.waitMin + cand.durationMin < existing.waitMin + existing.durationMin) {
-            directBest.set(routeKey, cand);
+          if (!existing || score < existing.score) {
+            directBest.set(routeKey, { it: cand, score });
           }
           break; // earliest occurrence of destination along this pattern
         }
@@ -641,142 +775,182 @@ export function planJourneys(
     collectDirect(true);
   }
 
-  const directs = Array.from(directBest.values()).sort(
-    (a, b) => a.waitMin + a.durationMin - (b.waitMin + b.durationMin)
-  );
+  const directs = Array.from(directBest.values())
+    .sort((a, b) => a.score - b.score)
+    .map((entry) => entry.it);
 
-  // 2) 1-transfer itineraries (pre-index patterns reaching destination)
-  const destPatterns = new Map<number, Array<{ pIdx: number; toPos: number }>>();
-  for (const dIdx of toGroup) {
-    for (const { p: pIdx, pos: toPos } of ds.stopPatterns[dIdx] ?? []) {
-      if (toPos === 0) continue;
-      const list = destPatterns.get(pIdx) ?? [];
-      list.push({ pIdx, toPos });
-      destPatterns.set(pIdx, list);
-    }
-  }
+  // 2) 1-transfer itineraries (skip when user picked "Direct only")
+  const transferBest = new Map<string, { it: Itinerary; score: number }>();
 
-  // Index earliest stop index along each destination-reaching pattern
-  // Map transferStopIdx -> list of { pIdx, midPos, toPos }
-  const reachDestByStop = new Map<number, Array<{ pIdx: number; midPos: number; toPos: number }>>();
-  for (const entries of destPatterns.values()) {
-    for (const { pIdx, toPos } of entries) {
-      const pat = ds.patterns[pIdx];
-      for (let midPos = 0; midPos < toPos; midPos++) {
-        const sIdx = pat.s[midPos];
-        if (fromSet.has(sIdx)) continue;
-        const arr = reachDestByStop.get(sIdx) ?? [];
-        arr.push({ pIdx, midPos, toPos });
-        reachDestByStop.set(sIdx, arr);
+  if (mode !== "direct" && (directs.length < 5 || sort === "fewest_stops")) {
+    const directRouteSet = new Set(directs.map((d) => d.legs[0].routeIdx));
+    const destPatterns = new Map<number, Array<{ pIdx: number; toPos: number }>>();
+    for (const dIdx of toGroup) {
+      for (const { p: pIdx, pos: toPos } of ds.stopPatterns[dIdx] ?? []) {
+        if (toPos === 0) continue;
+        const pat = ds.patterns[pIdx];
+        if (!routeAllowed(ds.routes[pat.r])) continue;
+        const list = destPatterns.get(pIdx) ?? [];
+        list.push({ pIdx, toPos });
+        destPatterns.set(pIdx, list);
       }
     }
-  }
 
-  const transferBest = new Map<string, Itinerary>();
-  const directRouteSet = new Set(directs.map((d) => d.legs[0].routeIdx));
-
-  const collectTransfers = (allowNextDay: boolean) => {
-    const queryMin = allowNextDay ? 0 : fromMin;
-    for (const sIdx of fromGroup) {
-      for (const { p: p1Idx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
-        const pat1 = ds.patterns[p1Idx];
-        const route1 = ds.routes[pat1.r];
-        if (directRouteSet.has(route1.idx)) continue;
-
-        const dep1 = firstDepartureAtOrAfter(pat1.t, pat1.o[fromPos], queryMin);
-        if (dep1 === null) continue;
-        const wait1 = allowNextDay ? 1440 - fromMin + dep1 : dep1 - fromMin;
-        if (wait1 > 120 && directs.length >= 3) continue;
-
-        for (let mid1Pos = fromPos + 1; mid1Pos < pat1.s.length; mid1Pos++) {
-          const midStopIdx = pat1.s[mid1Pos];
-          if (toSet.has(midStopIdx)) break;
-          const leg2Options = reachDestByStop.get(midStopIdx);
-          if (!leg2Options) continue;
-
-          const arr1 = dep1 + (pat1.o[mid1Pos] - pat1.o[fromPos]);
-          for (const { pIdx: p2Idx, midPos: mid2Pos, toPos: to2Pos } of leg2Options) {
-            const pat2 = ds.patterns[p2Idx];
-            if (pat2.r === pat1.r) continue;
-            const route2 = ds.routes[pat2.r];
-            const pairKey = `${route1.idx}-${route2.idx}`;
-
-            const minTransferDep = arr1 + 3; // 3-min transfer buffer
-            const dep2 = firstDepartureAtOrAfter(pat2.t, pat2.o[mid2Pos], minTransferDep);
-            if (dep2 === null) continue;
-            const xferWait = dep2 - arr1;
-            if (xferWait > 35) continue;
-
-            const arr2 = dep2 + (pat2.o[to2Pos] - pat2.o[mid2Pos]);
-            const totalDuration = arr2 - dep1;
-            const score = wait1 + totalDuration + 8; // small transfer penalty
-
-            const existing = transferBest.get(pairKey);
-            if (existing && existing.waitMin + existing.durationMin + 8 <= score) continue;
-
-            const destIdx = pat2.s[to2Pos];
-            transferBest.set(pairKey, {
-              id: `T-${route1.short}-${route2.short}-${dep1}-${arr2}-${midStopIdx}`,
-              kind: "transfer",
-              legs: [
-                {
-                  routeIdx: route1.idx,
-                  route: route1,
-                  patternIdx: p1Idx,
-                  direction: pat1.d,
-                  headsign: pat1.h || route1.long,
-                  fromStopIdx: sIdx,
-                  toStopIdx: midStopIdx,
-                  depMin: dep1,
-                  arrMin: arr1,
-                  stopsCount: mid1Pos - fromPos,
-                  stopIndices: pat1.s.slice(fromPos, mid1Pos + 1),
-                },
-                {
-                  routeIdx: route2.idx,
-                  route: route2,
-                  patternIdx: p2Idx,
-                  direction: pat2.d,
-                  headsign: pat2.h || route2.long,
-                  fromStopIdx: midStopIdx,
-                  toStopIdx: destIdx,
-                  depMin: dep2,
-                  arrMin: arr2,
-                  stopsCount: to2Pos - mid2Pos,
-                  stopIndices: pat2.s.slice(mid2Pos, to2Pos + 1),
-                },
-              ],
-              depMin: dep1,
-              arrMin: arr2,
-              durationMin: totalDuration,
-              waitMin: wait1,
-              transferWaitMin: xferWait,
-              transferStopIdx: midStopIdx,
-              nextDay: allowNextDay,
-            });
-          }
+    const reachDestByStop = new Map<
+      number,
+      Array<{ pIdx: number; midPos: number; toPos: number }>
+    >();
+    for (const entries of destPatterns.values()) {
+      for (const { pIdx, toPos } of entries) {
+        const pat = ds.patterns[pIdx];
+        for (let midPos = 0; midPos < toPos; midPos++) {
+          const sIdx = pat.s[midPos];
+          if (fromSet.has(sIdx)) continue;
+          const arr = reachDestByStop.get(sIdx) ?? [];
+          arr.push({ pIdx, midPos, toPos });
+          reachDestByStop.set(sIdx, arr);
         }
       }
     }
-  };
 
-  if (directs.length < 5) {
-    collectTransfers(false);
-    if (directs.length === 0 && transferBest.size === 0) {
-      collectTransfers(true);
+    const collectTransfers = (allowNextDay: boolean) => {
+      for (const sIdx of fromGroup) {
+        const walkFrom = walkFromMap.get(sIdx) ?? null;
+        const walkFromMin = walkFrom?.minutes ?? 0;
+        const queryMin = allowNextDay ? walkFromMin : fromMin + walkFromMin;
+
+        for (const { p: p1Idx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
+          const pat1 = ds.patterns[p1Idx];
+          const route1 = ds.routes[pat1.r];
+          if (!routeAllowed(route1)) continue;
+          if (directRouteSet.has(route1.idx)) continue;
+
+          const dep1 = firstDepartureAtOrAfter(pat1.t, pat1.o[fromPos], queryMin);
+          if (dep1 === null) continue;
+          const wait1 = allowNextDay ? 1440 - fromMin + dep1 : dep1 - fromMin;
+          if (wait1 > 120 && directs.length >= 3 && sort !== "fewest_stops") continue;
+
+          for (let mid1Pos = fromPos + 1; mid1Pos < pat1.s.length; mid1Pos++) {
+            const midStopIdx = pat1.s[mid1Pos];
+            if (toSet.has(midStopIdx)) break;
+            const leg2Options = reachDestByStop.get(midStopIdx);
+            if (!leg2Options) continue;
+
+            const arr1 = dep1 + (pat1.o[mid1Pos] - pat1.o[fromPos]);
+            for (const { pIdx: p2Idx, midPos: mid2Pos, toPos: to2Pos } of leg2Options) {
+              const pat2 = ds.patterns[p2Idx];
+              if (pat2.r === pat1.r) continue;
+              const route2 = ds.routes[pat2.r];
+              const destIdx = pat2.s[to2Pos];
+              const walkTo = walkToMap.get(destIdx) ?? null;
+              if (!isSaneWalkCombo(directDist, walkFrom, walkTo)) continue;
+
+              const pairKey = `${route1.idx}-${route2.idx}`;
+
+              const minTransferDep = arr1 + 3; // 3-min transfer buffer
+              const dep2 = firstDepartureAtOrAfter(pat2.t, pat2.o[mid2Pos], minTransferDep);
+              if (dep2 === null) continue;
+              const xferWait = dep2 - arr1;
+              if (xferWait > 35) continue;
+
+              const arr2 = dep2 + (pat2.o[to2Pos] - pat2.o[mid2Pos]);
+              const totalDuration = arr2 - dep1;
+              const score =
+                wait1 +
+                totalDuration +
+                (walkTo?.minutes ?? 0) +
+                8 +
+                getWalkPenalty(walkFrom, walkTo);
+
+              const existing = transferBest.get(pairKey);
+              if (existing && existing.score <= score) continue;
+
+              const leg1Stops = mid1Pos - fromPos;
+              const leg2Stops = to2Pos - mid2Pos;
+              transferBest.set(pairKey, {
+                score,
+                it: {
+                  id: `T-${route1.short}-${route2.short}-${dep1}-${arr2}-${midStopIdx}-${sIdx}-${destIdx}`,
+                  kind: "transfer",
+                  legs: [
+                    {
+                      routeIdx: route1.idx,
+                      route: route1,
+                      patternIdx: p1Idx,
+                      direction: pat1.d,
+                      headsign: pat1.h || route1.long,
+                      fromStopIdx: sIdx,
+                      toStopIdx: midStopIdx,
+                      depMin: dep1,
+                      arrMin: arr1,
+                      stopsCount: leg1Stops,
+                      stopIndices: pat1.s.slice(fromPos, mid1Pos + 1),
+                    },
+                    {
+                      routeIdx: route2.idx,
+                      route: route2,
+                      patternIdx: p2Idx,
+                      direction: pat2.d,
+                      headsign: pat2.h || route2.long,
+                      fromStopIdx: midStopIdx,
+                      toStopIdx: destIdx,
+                      depMin: dep2,
+                      arrMin: arr2,
+                      stopsCount: leg2Stops,
+                      stopIndices: pat2.s.slice(mid2Pos, to2Pos + 1),
+                    },
+                  ],
+                  depMin: dep1,
+                  arrMin: arr2,
+                  durationMin: totalDuration,
+                  waitMin: wait1,
+                  transferWaitMin: xferWait,
+                  transferStopIdx: midStopIdx,
+                  nextDay: allowNextDay,
+                  walkFrom,
+                  walkTo,
+                  totalStops: leg1Stops + leg2Stops,
+                },
+              });
+            }
+          }
+        }
+      }
+    };
+
+    if (directs.length < 5 || sort === "fewest_stops") {
+      collectTransfers(false);
+      if (directs.length === 0 && transferBest.size === 0) {
+        collectTransfers(true);
+      }
     }
   }
 
   const transfers = Array.from(transferBest.values())
-    .sort((a, b) => a.waitMin + a.durationMin - (b.waitMin + b.durationMin))
-    .slice(0, Math.max(0, maxResults - directs.length));
+    .sort((a, b) => a.score - b.score)
+    .map((entry) => entry.it);
 
-  return [...directs.slice(0, maxResults), ...transfers].slice(0, maxResults);
+  if (sort === "fewest_stops") {
+    return [...directs, ...transfers]
+      .sort(
+        (a, b) =>
+          a.totalStops - b.totalStops ||
+          a.legs.length - b.legs.length ||
+          a.waitMin + a.durationMin + (a.walkTo?.minutes ?? 0) -
+            (b.waitMin + b.durationMin + (b.walkTo?.minutes ?? 0))
+      )
+      .slice(0, maxResults);
+  }
+
+  return [...directs.slice(0, maxResults), ...transfers.slice(0, Math.max(0, maxResults - directs.length))].slice(
+    0,
+    maxResults
+  );
 }
 
 /**
  * Find direct and 1-transfer itineraries arriving on or before `arriveByMin`.
- * Sorted by latest departure first so riders see the latest bus they can catch.
+ * Accounts for walking to/from nearby stops within ~350 m and sorts by latest leave time.
  */
 export function planJourneysArriveBy(
   ds: TransitDataset,
@@ -784,33 +958,58 @@ export function planJourneysArriveBy(
   toStopIdx: number,
   arriveByMin: number,
   maxResults = 12,
-  nowMin = arriveByMin
+  nowMin = arriveByMin,
+  options: PlanOptions = {}
 ): Itinerary[] {
-  const fromGroup = expandStopGroup(ds, fromStopIdx, 180);
-  const toGroup = expandStopGroup(ds, toStopIdx, 180);
+  const mode: TripModeFilter = options.mode ?? "all";
+  const sort: TripSortMode = options.sort ?? "fastest";
+  const groups = resolvePlanGroups(ds, fromStopIdx, toStopIdx);
+  if (!groups) return [];
+
+  const { fromGroup, toGroup, directDist } = groups;
   const fromSet = new Set(fromGroup);
   const toSet = new Set(toGroup);
+  const routeAllowed = (route: RouteInfo) => mode !== "brts" || route.type === "BRTS";
 
-  if (fromGroup.some((s) => toSet.has(s))) return [];
-
-  // 1) Direct trips arriving <= arriveByMin
-  const directBest = new Map<string, Itinerary>();
+  const walkFromMap = new Map<number, WalkInfo | null>();
   for (const sIdx of fromGroup) {
+    walkFromMap.set(sIdx, makeWalkInfo(ds, fromStopIdx, sIdx));
+  }
+  const walkToMap = new Map<number, WalkInfo | null>();
+  for (const dIdx of toGroup) {
+    walkToMap.set(dIdx, makeWalkInfo(ds, dIdx, toStopIdx));
+  }
+
+  // 1) Direct trips arriving <= arriveByMin (including walkTo)
+  const directBest = new Map<string, { it: Itinerary; leaveMin: number; penalty: number }>();
+  for (const sIdx of fromGroup) {
+    const walkFrom = walkFromMap.get(sIdx) ?? null;
+    const walkFromMin = walkFrom?.minutes ?? 0;
+
     for (const { p: pIdx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
       const pat = ds.patterns[pIdx];
+      const route = ds.routes[pat.r];
+      if (!routeAllowed(route)) continue;
+
       for (let toPos = fromPos + 1; toPos < pat.s.length; toPos++) {
         const destIdx = pat.s[toPos];
-        if (!toSet.has(destIdx)) continue;
+        if (!toSet.has(destIdx) || destIdx === sIdx) continue;
+
+        const walkTo = walkToMap.get(destIdx) ?? null;
+        if (!isSaneWalkCombo(directDist, walkFrom, walkTo)) continue;
+        const walkToMin = walkTo?.minutes ?? 0;
 
         const depOffset = pat.o[fromPos];
         const duration = pat.o[toPos] - depOffset;
-        const maxDep = arriveByMin - duration;
+        const maxDep = arriveByMin - walkToMin - duration;
         const dep = lastDepartureAtOrBefore(pat.t, depOffset, maxDep);
         if (dep === null) break;
 
         const arr = dep + duration;
-        const route = ds.routes[pat.r];
+        const leaveMin = dep - walkFromMin;
+        const penalty = getWalkPenalty(walkFrom, walkTo);
         const routeKey = `${route.idx}:${pat.d}`;
+        const stopsCount = toPos - fromPos;
 
         const cand: Itinerary = {
           id: `AD-${route.short}-${dep}-${arr}-${sIdx}-${destIdx}`,
@@ -826,7 +1025,7 @@ export function planJourneysArriveBy(
               toStopIdx: destIdx,
               depMin: dep,
               arrMin: arr,
-              stopsCount: toPos - fromPos,
+              stopsCount,
               stopIndices: pat.s.slice(fromPos, toPos + 1),
             },
           ],
@@ -837,33 +1036,35 @@ export function planJourneysArriveBy(
           transferWaitMin: 0,
           transferStopIdx: null,
           nextDay: false,
+          walkFrom,
+          walkTo,
+          totalStops: stopsCount,
         };
 
         const existing = directBest.get(routeKey);
         if (
           !existing ||
-          cand.depMin > existing.depMin ||
-          (cand.depMin === existing.depMin && cand.durationMin < existing.durationMin)
+          leaveMin - penalty * 0.5 > existing.leaveMin - existing.penalty * 0.5 ||
+          (leaveMin === existing.leaveMin && cand.durationMin < existing.it.durationMin)
         ) {
-          directBest.set(routeKey, cand);
+          directBest.set(routeKey, { it: cand, leaveMin, penalty });
         }
         break;
       }
     }
   }
 
-  const directs = Array.from(directBest.values()).sort(
-    (a, b) => b.depMin - a.depMin || a.durationMin - b.durationMin
-  );
+  const directs = Array.from(directBest.values()).map((e) => e.it);
 
-  // 2) 1-transfer trips arriving <= arriveByMin
-  const transferBest = new Map<string, Itinerary>();
-  if (directs.length < 5) {
+  // 2) 1-transfer trips arriving <= arriveByMin (including walkTo)
+  const transferBest = new Map<string, { it: Itinerary; leaveMin: number; penalty: number }>();
+  if (mode !== "direct" && (directs.length < 5 || sort === "fewest_stops")) {
     const directRouteSet = new Set(directs.map((d) => d.legs[0].routeIdx));
     const destPatterns = new Map<number, Array<{ pIdx: number; toPos: number }>>();
     for (const dIdx of toGroup) {
       for (const { p: pIdx, pos: toPos } of ds.stopPatterns[dIdx] ?? []) {
         if (toPos === 0) continue;
+        if (!routeAllowed(ds.routes[ds.patterns[pIdx].r])) continue;
         const list = destPatterns.get(pIdx) ?? [];
         list.push({ pIdx, toPos });
         destPatterns.set(pIdx, list);
@@ -888,9 +1089,13 @@ export function planJourneysArriveBy(
     }
 
     for (const sIdx of fromGroup) {
+      const walkFrom = walkFromMap.get(sIdx) ?? null;
+      const walkFromMin = walkFrom?.minutes ?? 0;
+
       for (const { p: p1Idx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
         const pat1 = ds.patterns[p1Idx];
         const route1 = ds.routes[pat1.r];
+        if (!routeAllowed(route1)) continue;
         if (directRouteSet.has(route1.idx)) continue;
 
         for (let mid1Pos = fromPos + 1; mid1Pos < pat1.s.length; mid1Pos++) {
@@ -903,8 +1108,17 @@ export function planJourneysArriveBy(
           for (const { pIdx: p2Idx, midPos: mid2Pos, toPos: to2Pos } of leg2Options) {
             const pat2 = ds.patterns[p2Idx];
             if (pat2.r === pat1.r) continue;
+            const destIdx = pat2.s[to2Pos];
+            const walkTo = walkToMap.get(destIdx) ?? null;
+            if (!isSaneWalkCombo(directDist, walkFrom, walkTo)) continue;
+            const walkToMin = walkTo?.minutes ?? 0;
+
             const dur2 = pat2.o[to2Pos] - pat2.o[mid2Pos];
-            const dep2 = lastDepartureAtOrBefore(pat2.t, pat2.o[mid2Pos], arriveByMin - dur2);
+            const dep2 = lastDepartureAtOrBefore(
+              pat2.t,
+              pat2.o[mid2Pos],
+              arriveByMin - walkToMin - dur2
+            );
             if (dep2 === null) continue;
 
             const maxDep1 = dep2 - 3 - dur1; // 3-min transfer buffer
@@ -916,10 +1130,15 @@ export function planJourneysArriveBy(
             if (xferWait > 35) continue;
 
             const arr2 = dep2 + dur2;
+            const leaveMin = dep1 - walkFromMin;
+            const penalty = getWalkPenalty(walkFrom, walkTo);
             const route2 = ds.routes[pat2.r];
             const pairKey = `${route1.idx}-${route2.idx}`;
+            const leg1Stops = mid1Pos - fromPos;
+            const leg2Stops = to2Pos - mid2Pos;
+
             const cand: Itinerary = {
-              id: `AT-${route1.short}-${route2.short}-${dep1}-${arr2}-${midStopIdx}`,
+              id: `AT-${route1.short}-${route2.short}-${dep1}-${arr2}-${midStopIdx}-${sIdx}-${destIdx}`,
               kind: "transfer",
               legs: [
                 {
@@ -932,7 +1151,7 @@ export function planJourneysArriveBy(
                   toStopIdx: midStopIdx,
                   depMin: dep1,
                   arrMin: arr1,
-                  stopsCount: mid1Pos - fromPos,
+                  stopsCount: leg1Stops,
                   stopIndices: pat1.s.slice(fromPos, mid1Pos + 1),
                 },
                 {
@@ -942,10 +1161,10 @@ export function planJourneysArriveBy(
                   direction: pat2.d,
                   headsign: pat2.h || route2.long,
                   fromStopIdx: midStopIdx,
-                  toStopIdx: pat2.s[to2Pos],
+                  toStopIdx: destIdx,
                   depMin: dep2,
                   arrMin: arr2,
-                  stopsCount: to2Pos - mid2Pos,
+                  stopsCount: leg2Stops,
                   stopIndices: pat2.s.slice(mid2Pos, to2Pos + 1),
                 },
               ],
@@ -956,15 +1175,18 @@ export function planJourneysArriveBy(
               transferWaitMin: xferWait,
               transferStopIdx: midStopIdx,
               nextDay: false,
+              walkFrom,
+              walkTo,
+              totalStops: leg1Stops + leg2Stops,
             };
 
             const existing = transferBest.get(pairKey);
             if (
               !existing ||
-              cand.depMin > existing.depMin ||
-              (cand.depMin === existing.depMin && cand.durationMin < existing.durationMin)
+              leaveMin - penalty * 0.5 > existing.leaveMin - existing.penalty * 0.5 ||
+              (leaveMin === existing.leaveMin && cand.durationMin < existing.it.durationMin)
             ) {
-              transferBest.set(pairKey, cand);
+              transferBest.set(pairKey, { it: cand, leaveMin, penalty });
             }
           }
         }
@@ -972,11 +1194,24 @@ export function planJourneysArriveBy(
     }
   }
 
-  const transfers = Array.from(transferBest.values());
-  return [...directs, ...transfers]
+  const transfers = Array.from(transferBest.values()).map((e) => e.it);
+  const combined = [...directs, ...transfers];
+
+  if (sort === "fewest_stops") {
+    return combined
+      .sort(
+        (a, b) =>
+          a.totalStops - b.totalStops ||
+          a.legs.length - b.legs.length ||
+          b.depMin - (b.walkFrom?.minutes ?? 0) - (a.depMin - (a.walkFrom?.minutes ?? 0))
+      )
+      .slice(0, maxResults);
+  }
+
+  return combined
     .sort(
       (a, b) =>
-        b.depMin - a.depMin ||
+        b.depMin - (b.walkFrom?.minutes ?? 0) - (a.depMin - (a.walkFrom?.minutes ?? 0)) ||
         a.legs.length - b.legs.length ||
         a.durationMin - b.durationMin
     )
@@ -994,10 +1229,10 @@ export function getJourneyServiceWindow(
   nowMin: number,
   lastBusWarnMin = 45
 ): JourneyServiceWindow | null {
-  const fromGroup = expandStopGroup(ds, fromStopIdx, 180);
-  const toGroup = expandStopGroup(ds, toStopIdx, 180);
+  const groups = resolvePlanGroups(ds, fromStopIdx, toStopIdx);
+  if (!groups) return null;
+  const { fromGroup, toGroup } = groups;
   const toSet = new Set(toGroup);
-  if (fromGroup.some((s) => toSet.has(s))) return null;
 
   let firstDepMin = Infinity;
   let lastDepMin = -Infinity;

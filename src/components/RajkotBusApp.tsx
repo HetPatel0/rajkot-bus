@@ -25,14 +25,18 @@ import { PROJECT } from "@/lib/project";
 import {
   formatMinutes,
   getIstNowMinutes,
+  haversineMeters,
   hydrateDataset,
   resolveStopParam,
+  type GeoStatus,
   type Itinerary,
   type RouteInfo,
   type Stop,
   type TransitDataset,
+  type UserLocation,
 } from "@/lib/transit";
 import { AboutDialog } from "./AboutDialog";
+import { InstallPrompt } from "./InstallPrompt";
 import { LanguageToggle } from "./LanguageToggle";
 import { PlanView, type SavedTrip } from "./PlanView";
 import { RoutesView } from "./RoutesView";
@@ -277,9 +281,70 @@ export function RajkotBusApp() {
   const [explicitMapSelection, setExplicitMapSelection] = useState<MapSelection | null>(null);
   const urlHydratedRef = useRef(false);
 
+  const [userPos, setUserPos] = useState<UserLocation | null>(null);
+  const [geoStatus, setGeoStatus] = useState<GeoStatus>({ kind: "none" });
+  const [locating, setLocating] = useState(false);
+  const [locateTick, setLocateTick] = useState(0);
+
   const [favorites, setFavorites] = useState<number[]>([]);
   const [recentPairs, setRecentPairs] = useState<Array<{ from: string; to: string }>>([]);
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
+
+  const loadDataset = useCallback(() => {
+    setErrorDetail(null);
+    fetch("/transit-data.json")
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((raw) => {
+        setDataset(hydrateDataset(raw));
+      })
+      .catch((err) => setErrorDetail(err instanceof Error ? err.message : String(err)));
+  }, []);
+
+  const requestLocation = useCallback(
+    (opts?: { flyTo?: boolean }) => {
+      if (typeof navigator === "undefined" || !navigator.geolocation) {
+        setGeoStatus({ kind: "unsupported" });
+        return;
+      }
+      setLocating(true);
+      setGeoStatus({ kind: "checking" });
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const next: UserLocation = {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          };
+          setUserPos(next);
+          setLocating(false);
+          if (opts?.flyTo) {
+            setLocateTick((n) => n + 1);
+          }
+          if (dataset) {
+            const nearest = dataset.stops
+              .map((s) => haversineMeters(next.lat, next.lon, s.lat, s.lon))
+              .sort((a, b) => a - b)[0];
+            setGeoStatus(
+              nearest > 25000
+                ? { kind: "sorted-far", meters: nearest }
+                : { kind: "sorted-near" }
+            );
+          } else {
+            setGeoStatus({ kind: "sorted-near" });
+          }
+        },
+        () => {
+          setLocating(false);
+          setGeoStatus({ kind: "denied" });
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    },
+    [dataset]
+  );
 
   useEffect(() => {
     try {
@@ -301,19 +366,37 @@ export function RajkotBusApp() {
     window.addEventListener("online", updateOnline);
     window.addEventListener("offline", updateOnline);
 
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => {
+          const warm = () => {
+            const target = reg.active ?? navigator.serviceWorker.controller;
+            if (!target) return;
+            const entries = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+            const urls = entries
+              .map((e) => {
+                try {
+                  const u = new URL(e.name);
+                  return u.origin === window.location.origin ? u.pathname : "";
+                } catch {
+                  return "";
+                }
+              })
+              .filter((p) => p.startsWith("/_next/static/"));
+            if (urls.length > 0) {
+              target.postMessage({ type: "WARM_STATIC", urls });
+            }
+          };
+          void navigator.serviceWorker.ready.then(() => {
+            warm();
+            window.setTimeout(warm, 2500);
+          });
+        })
+        .catch(() => {});
     }
 
-    fetch("/transit-data.json")
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((raw) => {
-        setDataset(hydrateDataset(raw));
-      })
-      .catch((err) => setErrorDetail(err instanceof Error ? err.message : String(err)));
+    loadDataset();
 
     const timer = setInterval(() => setNowMin(getIstNowMinutes()), 30_000);
 
@@ -737,9 +820,29 @@ export function RajkotBusApp() {
           }`}
         >
           <div ref={railContentRef} className="flex min-h-full flex-col">
+          {isOffline && (
+            <div
+              role="status"
+              className={`flex items-center gap-2 border-b border-amber-ink/15 bg-amber-soft px-4 py-1.5 text-[11.5px] font-medium text-amber-ink sm:px-5 ${
+                tab === "map" ? "hidden lg:flex" : "flex"
+              }`}
+            >
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.app.offlineHint}</span>
+            </div>
+          )}
           {errorDetail ? (
-            <div className="p-6 text-center text-[13px] text-red-700">
-              {t.app.loadError(errorDetail)}
+            <div className="p-6 text-center">
+              <p className="text-[13px] text-red-700 dark:text-red-400">
+                {t.app.loadError(errorDetail)}
+              </p>
+              <button
+                type="button"
+                onClick={loadDataset}
+                className="mt-3 inline-flex h-8 items-center rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+              >
+                {t.app.retry}
+              </button>
             </div>
           ) : !dataset ? (
             <SidebarSkeleton />
@@ -768,6 +871,7 @@ export function RajkotBusApp() {
                     savedTrips={savedTrips}
                     onSaveTrip={handleSaveTrip}
                     onRemoveSavedTrip={handleRemoveSavedTrip}
+                    userPos={userPos}
                   />
                 </div>
               )}
@@ -793,6 +897,10 @@ export function RajkotBusApp() {
                     setTab("plan");
                   }}
                   onOpenRoute={openRoute}
+                  userPos={userPos}
+                  geoStatus={geoStatus}
+                  locating={locating}
+                  onRequestLocation={() => requestLocation()}
                 />
               )}
 
@@ -822,6 +930,11 @@ export function RajkotBusApp() {
                     lang={lang}
                     themeApplyRef={mapThemeApplyRef}
                     onSelectStop={(s) => openStop(s.idx)}
+                    userPos={userPos}
+                    geoStatus={geoStatus}
+                    locating={locating}
+                    locateTick={locateTick}
+                    onRequestLocation={() => requestLocation({ flyTo: true })}
                   />
                   {mapCaption && (
                     <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[66%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
@@ -840,6 +953,13 @@ export function RajkotBusApp() {
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Subtle dismissible Add to Home Screen prompt */}
+          {dataset && (
+            <div className={tab === "map" ? "hidden lg:block" : "block"}>
+              <InstallPrompt lang={lang} />
             </div>
           )}
 
@@ -898,6 +1018,11 @@ export function RajkotBusApp() {
             lang={lang}
             themeApplyRef={mapThemeApplyRef}
             onSelectStop={(s) => openStop(s.idx)}
+            userPos={userPos}
+            geoStatus={geoStatus}
+            locating={locating}
+            locateTick={locateTick}
+            onRequestLocation={() => requestLocation({ flyTo: true })}
           />
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
             <span className="truncate">{mapCaption}</span>

@@ -8,6 +8,7 @@ import {
   Briefcase,
   ChevronRight,
   Clock,
+  Footprints,
   GraduationCap,
   Home,
   Map as MapIcon,
@@ -25,14 +26,20 @@ import {
 import { localizeStopName } from "@/lib/stops-gu";
 import {
   POPULAR_PAIRS,
+  estimateWalkMinutes,
   formatCountdown,
+  formatDistance,
   formatMinutes,
   getJourneyServiceWindow,
+  haversineMeters,
   planJourneys,
   planJourneysArriveBy,
   type Itinerary,
   type Stop,
   type TransitDataset,
+  type TripModeFilter,
+  type TripSortMode,
+  type UserLocation,
 } from "@/lib/transit";
 import { RouteBadge } from "./RouteBadge";
 import { ShareMenu } from "./ShareMenu";
@@ -69,6 +76,7 @@ interface PlanViewProps {
   savedTrips: SavedTrip[];
   onSaveTrip: (trip: Omit<SavedTrip, "id">) => void;
   onRemoveSavedTrip: (id: string) => void;
+  userPos: UserLocation | null;
 }
 
 export function PlanView({
@@ -92,9 +100,12 @@ export function PlanView({
   savedTrips,
   onSaveTrip,
   onRemoveSavedTrip,
+  userPos,
 }: PlanViewProps) {
   const [savePickerOpen, setSavePickerOpen] = useState(false);
   const [customLabel, setCustomLabel] = useState("");
+  const [modeFilter, setModeFilter] = useState<TripModeFilter>("all");
+  const [sortMode, setSortMode] = useState<TripSortMode>("fastest");
   const fromInputRef = useRef<HTMLInputElement>(null);
   const t = getMessages(lang).plan;
 
@@ -107,11 +118,12 @@ export function PlanView({
 
   const itineraries = useMemo(() => {
     if (!fromStop || !toStop) return [];
+    const opts = { mode: modeFilter, sort: sortMode };
     if (timeMode === "arrive") {
-      return planJourneysArriveBy(dataset, fromStop.idx, toStop.idx, targetMin, 12, nowMin);
+      return planJourneysArriveBy(dataset, fromStop.idx, toStop.idx, targetMin, 12, nowMin, opts);
     }
-    return planJourneys(dataset, fromStop.idx, toStop.idx, targetMin, 12);
-  }, [dataset, fromStop, toStop, timeMode, targetMin, nowMin]);
+    return planJourneys(dataset, fromStop.idx, toStop.idx, targetMin, 12, opts);
+  }, [dataset, fromStop, toStop, timeMode, targetMin, nowMin, modeFilter, sortMode]);
 
   const serviceWindow = useMemo(() => {
     if (!fromStop || !toStop) return null;
@@ -588,8 +600,56 @@ export function PlanView({
               </div>
             )}
 
+            {/* Trip filters: All / Direct only / BRTS only + Fewest stops toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2 sm:px-5">
+              <div className="flex items-center gap-1" role="group" aria-label="Trip filter">
+                {(
+                  [
+                    ["all", t.filterAll],
+                    ["direct", t.filterDirect],
+                    ["brts", t.filterBrts],
+                  ] as const
+                ).map(([key, label]) => {
+                  const active = modeFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setModeFilter(key);
+                        onSelectItinerary(null);
+                      }}
+                      className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition ${
+                        active
+                          ? "border-ink bg-ink text-surface"
+                          : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                aria-pressed={sortMode === "fewest_stops"}
+                onClick={() => {
+                  setSortMode((prev) => (prev === "fewest_stops" ? "fastest" : "fewest_stops"));
+                  onSelectItinerary(null);
+                }}
+                className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition ${
+                  sortMode === "fewest_stops"
+                    ? "border-brts-text/40 bg-brts-soft text-brts-text"
+                    : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
+                }`}
+              >
+                {t.sortFewestStops}
+              </button>
+            </div>
+
             {/* First bus / last bus / service ended warning banner */}
-            {serviceBannerText && (
+            {serviceBannerText && (modeFilter === "all" || itineraries.length > 0) && (
               <div className="flex items-center gap-2 border-b border-amber-ink/15 bg-amber-soft px-4 py-2 text-[12px] font-medium text-amber-ink sm:px-5">
                 <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} />
                 <span>{serviceBannerText}</span>
@@ -599,13 +659,35 @@ export function PlanView({
             {itineraries.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <p className="text-[13.5px] font-medium text-ink">
-                  {timeMode === "arrive" ? t.noArriveByTitle : t.noRouteTitle}
+                  {modeFilter === "brts"
+                    ? t.noBrtsTitle
+                    : modeFilter === "direct"
+                    ? t.noDirectTitle
+                    : timeMode === "arrive"
+                    ? t.noArriveByTitle
+                    : t.noRouteTitle}
                 </p>
                 <p className="mt-1 text-[12.5px] text-muted">
-                  {timeMode === "arrive"
+                  {modeFilter === "brts"
+                    ? t.noBrtsBody
+                    : modeFilter === "direct"
+                    ? t.noDirectBody
+                    : timeMode === "arrive"
                     ? t.noArriveByBody(formatMinutes(targetMin))
                     : t.noRouteBody}
                 </p>
+                {modeFilter !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModeFilter("all");
+                      onSelectItinerary(null);
+                    }}
+                    className="mt-3 inline-flex h-7 items-center rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                  >
+                    {t.showAllBuses}
+                  </button>
+                )}
               </div>
             ) : (
             <div className="divide-y divide-line bg-surface">
@@ -617,8 +699,18 @@ export function PlanView({
                   !serviceWindow!.serviceEndedToday &&
                   serviceWindow!.isLastBusSoon &&
                   it.depMin === serviceWindow!.lastDepMin;
-                const arriveEarlyMin = timeMode === "arrive" ? targetMin - it.arrMin : 0;
-                const alreadyPassed = timeMode === "arrive" && it.depMin < nowMin;
+                const arriveEarlyMin =
+                  timeMode === "arrive"
+                    ? targetMin - (it.arrMin + (it.walkTo?.minutes ?? 0))
+                    : 0;
+                const leaveByMin = it.depMin - (it.walkFrom?.minutes ?? 0);
+                const alreadyPassed = timeMode === "arrive" && leaveByMin < nowMin;
+                const boardStop = dataset.stops[it.legs[0].fromStopIdx];
+                const distFromYou =
+                  userPos && boardStop
+                    ? haversineMeters(userPos.lat, userPos.lon, boardStop.lat, boardStop.lon)
+                    : null;
+                const nearUserDist = distFromYou !== null && distFromYou <= 25000 ? distFromYou : null;
                 return (
                   <div
                     key={it.id}
@@ -651,7 +743,46 @@ export function PlanView({
                               {t.lastBusBadge}
                             </span>
                           )}
+                          {sortMode === "fewest_stops" && (
+                            <span className="rounded-[4px] bg-surface-subtle px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-ink-secondary">
+                              {t.stopsCount(it.totalStops)}
+                            </span>
+                          )}
                         </div>
+
+                        {(it.walkFrom || it.walkTo || nearUserDist !== null) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-muted">
+                            {it.walkFrom && (
+                              <span className="inline-flex items-center gap-1 font-medium text-ink-secondary">
+                                <Footprints className="h-3 w-3 shrink-0 text-brts-text" strokeWidth={1.8} />
+                                {t.walkToStop(
+                                  it.walkFrom.minutes,
+                                  formatDistance(it.walkFrom.meters, lang),
+                                  localizeStopName(dataset.stops[it.walkFrom.toStopIdx].name, lang)
+                                )}
+                              </span>
+                            )}
+                            {!it.walkFrom && it.walkTo && (
+                              <span className="inline-flex items-center gap-1 font-medium text-ink-secondary">
+                                <Footprints className="h-3 w-3 shrink-0 text-brts-text" strokeWidth={1.8} />
+                                {t.walkFromStop(
+                                  it.walkTo.minutes,
+                                  formatDistance(it.walkTo.meters, lang),
+                                  localizeStopName(dataset.stops[it.walkTo.toStopIdx].name, lang)
+                                )}
+                              </span>
+                            )}
+                            {!it.walkFrom && nearUserDist !== null && (
+                              <span className="inline-flex items-center gap-1 tabular-nums text-brts-text">
+                                <Footprints className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+                                {t.fromYou(
+                                  formatDistance(nearUserDist, lang),
+                                  estimateWalkMinutes(nearUserDist)
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         <div className="mt-2 font-mono text-[13px] font-medium tabular-nums text-ink">
                           {formatMinutes(it.depMin)}
@@ -675,7 +806,7 @@ export function PlanView({
                                   : "text-ink"
                               }`}
                             >
-                              {t.leaveByPrefix} {formatMinutes(it.depMin)}
+                              {t.leaveByPrefix} {formatMinutes(leaveByMin)}
                             </div>
                             <div className="mt-0.5 text-[11px] text-faint">
                               {alreadyPassed
@@ -705,6 +836,34 @@ export function PlanView({
                     {isSelected && (
                       <div className="border-t border-line/70 px-4 py-3 sm:px-5">
                         <div className="space-y-2.5">
+                          {it.walkFrom && (
+                            <div className="flex items-start justify-between gap-3 text-[12.5px]">
+                              <div className="flex min-w-0 items-start gap-1.5 text-ink-secondary">
+                                <Footprints className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brts-text" strokeWidth={1.8} />
+                                <span>
+                                  {t.walkToStop(
+                                    it.walkFrom.minutes,
+                                    formatDistance(it.walkFrom.meters, lang),
+                                    localizeStopName(dataset.stops[it.walkFrom.toStopIdx].name, lang)
+                                  )}
+                                </span>
+                              </div>
+                              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
+                                {formatMinutes(it.depMin - it.walkFrom.minutes)}
+                              </span>
+                            </div>
+                          )}
+                          {!it.walkFrom && nearUserDist !== null && (
+                            <div className="flex items-center gap-1.5 text-[11.5px] text-brts-text tabular-nums">
+                              <Footprints className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                              <span>
+                                {t.fromYou(
+                                  formatDistance(nearUserDist, lang),
+                                  estimateWalkMinutes(nearUserDist)
+                                )}
+                              </span>
+                            </div>
+                          )}
                           {it.legs.map((leg, i) => {
                             const sFrom = dataset.stops[leg.fromStopIdx];
                             const sTo = dataset.stops[leg.toStopIdx];
@@ -741,6 +900,23 @@ export function PlanView({
                               </div>
                             );
                           })}
+                          {it.walkTo && (
+                            <div className="flex items-start justify-between gap-3 text-[12.5px]">
+                              <div className="flex min-w-0 items-start gap-1.5 text-ink-secondary">
+                                <Footprints className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brts-text" strokeWidth={1.8} />
+                                <span>
+                                  {t.walkFromStop(
+                                    it.walkTo.minutes,
+                                    formatDistance(it.walkTo.meters, lang),
+                                    localizeStopName(dataset.stops[it.walkTo.toStopIdx].name, lang)
+                                  )}
+                                </span>
+                              </div>
+                              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
+                                {formatMinutes(it.arrMin + it.walkTo.minutes)}
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         <button

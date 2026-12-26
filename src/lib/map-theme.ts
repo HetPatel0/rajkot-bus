@@ -162,4 +162,7 @@ export function applyOverlayTheme(map: MapLibreMap, theme: "light" | "dark") {
   if (map.getLayer("route-stops-circle")) {
     map.setPaintProperty("route-stops-circle", "circle-color", stroke);
   }
+  if (map.getLayer("walk-legs-line")) {
+    map.setPaintProperty("walk-legs-line", "line-color", isDark ? "#cfcfc8" : "#3f3f3c");
+  }
 }

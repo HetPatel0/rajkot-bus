@@ -25,7 +25,9 @@ export interface Messages {
   app: {
     loadingMap: string;
     loadError: (detail: string) => string;
+    retry: string;
     offline: string;
+    offlineHint: string;
     githubAria: string;
     githubStarTitle: string;
     githubStarBodyBefore: string;
@@ -92,6 +94,19 @@ export interface Messages {
     beforeFirstBus: (firstTime: string) => string;
     stopsCount: (count: number) => string;
     viewOnMap: string;
+    filterAll: string;
+    filterDirect: string;
+    filterBrts: string;
+    sortFewestStops: string;
+    showAllBuses: string;
+    noDirectTitle: string;
+    noDirectBody: string;
+    noBrtsTitle: string;
+    noBrtsBody: string;
+    walkToStop: (min: number, dist: string, stopName: string) => string;
+    walkFromStop: (min: number, dist: string, stopName: string) => string;
+    walkShort: (min: number, dist: string) => string;
+    fromYou: (dist: string, min: number) => string;
   };
   stops: {
     title: string;
@@ -103,6 +118,7 @@ export interface Messages {
     geoSortedFar: (distance: string) => string;
     geoSortedNear: string;
     geoDenied: string;
+    walkFromYou: (dist: string, min: number) => string;
     searchPlaceholder: (count: string) => string;
     searchAria: string;
     nearestStops: string;
@@ -160,6 +176,21 @@ export interface Messages {
     alightLabel: string;
     transferLabel: string;
     waitApprox: (min: number) => string;
+    viewDepartures: string;
+    myLocationAria: string;
+    myLocationTitle: string;
+    myLocationDenied: string;
+    myLocationFar: (dist: string) => string;
+    youAreHere: string;
+    walkToStopPopup: (min: number, dist: string) => string;
+    walkToBoardPopup: (min: number, dist: string, stopName: string) => string;
+  };
+  install: {
+    title: string;
+    androidBody: string;
+    iosBody: string;
+    button: string;
+    dismissAria: string;
   };
   about: {
     closeDialogAria: string;
@@ -210,7 +241,9 @@ const en: Messages = {
   app: {
     loadingMap: "Loading map…",
     loadError: (detail) => `Could not load Rajkot bus data: ${detail}`,
+    retry: "Retry",
     offline: "Offline",
+    offlineHint: "Saved timetable works offline. Uncached map tiles need internet.",
     githubAria: "View source code and give it a star on GitHub",
     githubStarTitle: "Star on GitHub",
     githubStarBodyBefore: "Finding this useful? Give ",
@@ -280,6 +313,19 @@ const en: Messages = {
     beforeFirstBus: (firstTime) => `First bus today at ${firstTime}`,
     stopsCount: (count) => `${count} stop${count === 1 ? "" : "s"}`,
     viewOnMap: "View route on map",
+    filterAll: "All",
+    filterDirect: "Direct only",
+    filterBrts: "BRTS only",
+    sortFewestStops: "Fewest stops",
+    showAllBuses: "Show all buses",
+    noDirectTitle: "No direct bus on this route",
+    noDirectBody: "Try showing 1-transfer trips to reach your destination.",
+    noBrtsTitle: "No BRTS bus on this route",
+    noBrtsBody: "BRTS (B1/B2) runs along the Madhapar Chowk ↔ Gondal Chowk corridor.",
+    walkToStop: (min, dist, stopName) => `Walk ${min} min (${dist}) to ${stopName}`,
+    walkFromStop: (min, dist, stopName) => `Then walk ${min} min (${dist}) to ${stopName}`,
+    walkShort: (min, dist) => `${min} min walk (${dist})`,
+    fromYou: (dist, min) => `${dist} away · ~${min} min walk`,
   },
   stops: {
     title: "Stops",
@@ -291,6 +337,7 @@ const en: Messages = {
     geoSortedFar: (distance) => `Sorted by distance (nearest stop is ${distance} away).`,
     geoSortedNear: "Sorted by distance from you.",
     geoDenied: "Location access denied. Showing busiest stops.",
+    walkFromYou: (dist, min) => `${dist} · ~${min} min walk`,
     searchPlaceholder: (count) => `Search ${count} stops`,
     searchAria: "Search stops",
     nearestStops: "Nearest stops",
@@ -351,6 +398,21 @@ const en: Messages = {
     alightLabel: "Alight:",
     transferLabel: "Transfer:",
     waitApprox: (min) => `Wait ~${min} min`,
+    viewDepartures: "View departures",
+    myLocationAria: "Show my location on map",
+    myLocationTitle: "My location",
+    myLocationDenied: "Location access denied",
+    myLocationFar: (dist) => `You're ${dist} from Rajkot`,
+    youAreHere: "You are here",
+    walkToStopPopup: (min, dist) => `~${min} min walk (${dist}) from you`,
+    walkToBoardPopup: (min, dist, stopName) => `Walk ${min} min (${dist}) to ${stopName}`,
+  },
+  install: {
+    title: "Install Rajkot Bus",
+    androidBody: "Add to your home screen for quick offline timetable access.",
+    iosBody: "Tap Share, then “Add to Home Screen” for quick offline access.",
+    button: "Install",
+    dismissAria: "Dismiss install tip",
   },
   about: {
     closeDialogAria: "Close about dialog",
@@ -402,7 +464,9 @@ const gu: Messages = {
   app: {
     loadingMap: "નકશો લોડ થઈ રહ્યો છે…",
     loadError: (detail) => `રાજકોટ બસ ડેટા લોડ થઈ શક્યો નથી: ${detail}`,
+    retry: "ફરી પ્રયત્ન",
     offline: "ઓફલાઇન",
+    offlineHint: "સાચવેલ સમયપત્રક ઓફલાઇન ચાલે છે. નવા નકશા ટાઇલ્સ માટે ઇન્ટરનેટ જરૂરી છે.",
     githubAria: "સોર્સ કોડ જુઓ અને GitHub પર સ્ટાર આપો",
     githubStarTitle: "GitHub પર સ્ટાર આપો",
     githubStarBodyBefore: "આ એપ ઉપયોગી લાગી? ",
@@ -472,6 +536,19 @@ const gu: Messages = {
     beforeFirstBus: (firstTime) => `આજે પહેલી બસ ${firstTime} વાગ્યે`,
     stopsCount: (count) => `${count} સ્ટોપ`,
     viewOnMap: "નકશા પર રૂટ જુઓ",
+    filterAll: "બધા",
+    filterDirect: "ફક્ત સીધી",
+    filterBrts: "ફક્ત BRTS",
+    sortFewestStops: "ઓછા સ્ટોપ",
+    showAllBuses: "બધી બસો બતાવો",
+    noDirectTitle: "આ રૂટ પર સીધી બસ નથી",
+    noDirectBody: "પહોંચવા માટે 1-બદલી વાળી બસો જુઓ.",
+    noBrtsTitle: "આ રૂટ પર BRTS બસ નથી",
+    noBrtsBody: "BRTS (B1/B2) ફક્ત માધાપર ચોક ↔ ગોંડલ ચોક રૂટ પર ચાલે છે.",
+    walkToStop: (min, dist, stopName) => `${stopName} સુધી ${min} મિ. ચાલો (${dist})`,
+    walkFromStop: (min, dist, stopName) => `પછી ${stopName} સુધી ${min} મિ. ચાલો (${dist})`,
+    walkShort: (min, dist) => `${min} મિ. ચાલવું (${dist})`,
+    fromYou: (dist, min) => `${dist} દૂર · ~${min} મિ. ચાલવું`,
   },
   stops: {
     title: "સ્ટોપ",
@@ -483,6 +560,7 @@ const gu: Messages = {
     geoSortedFar: (distance) => `અંતર મુજબ ગોઠવેલ (સૌથી નજીકનું સ્ટોપ ${distance} દૂર છે).`,
     geoSortedNear: "તમારાથી અંતર મુજબ ગોઠવેલ.",
     geoDenied: "લોકેશનની પરવાનગી નથી મળી. સૌથી વ્યસ્ત સ્ટોપ બતાવી રહ્યા છીએ.",
+    walkFromYou: (dist, min) => `${dist} · ~${min} મિ. ચાલવું`,
     searchPlaceholder: (count) => `${count} સ્ટોપ શોધો`,
     searchAria: "સ્ટોપ શોધો",
     nearestStops: "નજીકના સ્ટોપ",
@@ -545,6 +623,21 @@ const gu: Messages = {
     alightLabel: "ઉતરવાનું:",
     transferLabel: "બદલી:",
     waitApprox: (min) => `~${min} મિ. રાહ`,
+    viewDepartures: "સમયપત્રક જુઓ",
+    myLocationAria: "નકશા પર મારું લોકેશન બતાવો",
+    myLocationTitle: "મારું લોકેશન",
+    myLocationDenied: "લોકેશન પરવાનગી નકારાઈ",
+    myLocationFar: (dist) => `તમે રાજકોટથી ${dist} દૂર છો`,
+    youAreHere: "તમે અહીં છો",
+    walkToStopPopup: (min, dist) => `તમારાથી ~${min} મિ. ચાલવું (${dist})`,
+    walkToBoardPopup: (min, dist, stopName) => `${stopName} સુધી ${min} મિ. ચાલો (${dist})`,
+  },
+  install: {
+    title: "Rajkot Bus ઇન્સ્ટોલ કરો",
+    androidBody: "ઝડપી ઓફલાઇન સમયપત્રક માટે હોમ સ્ક્રીન પર ઉમેરો.",
+    iosBody: "ઓફલાઇન ઉપયોગ માટે Share દબાવી “Add to Home Screen” પસંદ કરો.",
+    button: "ઇન્સ્ટોલ",
+    dismissAria: "સૂચના બંધ કરો",
   },
   about: {
     closeDialogAria: "વિશે વિન્ડો બંધ કરો",

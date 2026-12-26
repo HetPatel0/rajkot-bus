@@ -3,7 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
+  estimateWalkMinutes,
   getJourneyServiceWindow,
+  haversineMeters,
   hydrateDataset,
   matchesRouteQuery,
   planJourneys,
@@ -175,4 +177,86 @@ test("shareable URL encode/decode and WhatsApp summaries work in en and gu", () 
   const deps = getStopDepartures(ds, from.idx, 10 * 60, "ALL", 3);
   const stopText = buildStopShareText({ stop: from, departures: deps, url: shareUrl, lang: "gu" });
   assert.ok(stopText.includes("ત્રિકોણ બાગ"));
+});
+
+test("trip filters (direct only, BRTS only, fewest stops) work for depart and arrive-by", () => {
+  const madhapar = resolveStopParam(ds, "Madhapar Chowk")!;
+  const gondal = resolveStopParam(ds, "Gondal Chowk (Brts)")!;
+  const brtsOnly = planJourneys(ds, madhapar.idx, gondal.idx, 10 * 60, 12, { mode: "brts" });
+  assert.ok(brtsOnly.length > 0, "expected BRTS options between Madhapar and Gondal");
+  for (const it of brtsOnly) {
+    assert.ok(it.legs.every((l) => l.route.type === "BRTS"));
+  }
+
+  const brtsArrive = planJourneysArriveBy(ds, madhapar.idx, gondal.idx, 18 * 60, 12, 17 * 60, {
+    mode: "brts",
+  });
+  assert.ok(brtsArrive.length > 0);
+  for (const it of brtsArrive) {
+    assert.ok(it.legs.every((l) => l.route.type === "BRTS"));
+    assert.ok(it.arrMin + (it.walkTo?.minutes ?? 0) <= 18 * 60);
+  }
+
+  const directOnly = planJourneys(ds, madhapar.idx, gondal.idx, 10 * 60, 12, { mode: "direct" });
+  assert.ok(directOnly.length > 0);
+  for (const it of directOnly) {
+    assert.equal(it.kind, "direct");
+    assert.equal(it.legs.length, 1);
+  }
+
+  const fewest = planJourneys(ds, madhapar.idx, gondal.idx, 10 * 60, 12, { sort: "fewest_stops" });
+  assert.ok(fewest.length > 0);
+  for (let i = 1; i < fewest.length; i++) {
+    assert.ok(fewest[i - 1].totalStops <= fewest[i].totalStops);
+  }
+
+  // Non-BRTS corridor returns empty under BRTS filter
+  const uni = resolveStopParam(ds, "Saurashtra University")!;
+  const aiims = resolveStopParam(ds, "Aiims Hospital")!;
+  const noBrts = planJourneys(ds, uni.idx, aiims.idx, 10 * 60, 12, { mode: "brts" });
+  assert.equal(noBrts.length, 0);
+});
+
+test("walk-to-nearby-stop metadata respects walk speed, bounds, and timing", () => {
+  assert.equal(estimateWalkMinutes(1), 1);
+  assert.equal(estimateWalkMinutes(80), 1);
+  assert.equal(estimateWalkMinutes(240), 3);
+  assert.equal(estimateWalkMinutes(241), 4);
+
+  // Verify walkFrom/walkTo invariants across popular and cross-town pairs
+  let foundWalk = false;
+  for (let i = 0; i < 60 && !foundWalk; i++) {
+    const a = ds.popularStops[i];
+    for (let j = i + 1; j < 60; j++) {
+      const b = ds.popularStops[j];
+      if (a.norm === b.norm) continue;
+      if (haversineMeters(a.lat, a.lon, b.lat, b.lon) < 1200) continue;
+      const results = planJourneys(ds, a.idx, b.idx, 10 * 60, 12);
+      for (const it of results) {
+        assert.equal(
+          it.totalStops,
+          it.legs.reduce((sum, l) => sum + l.stopsCount, 0)
+        );
+        if (it.walkFrom) {
+          assert.ok(it.walkFrom.meters <= 360);
+          assert.ok(it.depMin >= 10 * 60 + it.walkFrom.minutes);
+          foundWalk = true;
+        }
+        if (it.walkTo) {
+          assert.ok(it.walkTo.meters <= 360);
+          foundWalk = true;
+        }
+      }
+      if (foundWalk) break;
+    }
+  }
+  assert.ok(foundWalk, "expected at least one itinerary to surface a nearby-stop walk option");
+
+  // Arrive-by respects walkTo when ensuring arrival <= targetMin
+  const uni = resolveStopParam(ds, "Saurashtra University")!;
+  const aiims = resolveStopParam(ds, "Aiims Hospital")!;
+  const arrive = planJourneysArriveBy(ds, uni.idx, aiims.idx, 15 * 60, 10, 10 * 60);
+  for (const it of arrive) {
+    assert.ok(it.arrMin + (it.walkTo?.minutes ?? 0) <= 15 * 60);
+  }
 });

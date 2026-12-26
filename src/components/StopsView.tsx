@@ -19,25 +19,20 @@ import {
 } from "@/lib/share";
 import { localizeStopName } from "@/lib/stops-gu";
 import {
+  estimateWalkMinutes,
   formatCountdown,
   formatDistance,
   formatMinutes,
   getStopDepartures,
   haversineMeters,
   scoreStopMatch,
+  type GeoStatus,
   type Stop,
   type TransitDataset,
+  type UserLocation,
 } from "@/lib/transit";
 import { RouteBadge } from "./RouteBadge";
 import { ShareMenu } from "./ShareMenu";
-
-type GeoStatus =
-  | { kind: "none" }
-  | { kind: "unsupported" }
-  | { kind: "checking" }
-  | { kind: "sorted-far"; meters: number }
-  | { kind: "sorted-near" }
-  | { kind: "denied" };
 
 interface StopsViewProps {
   dataset: TransitDataset;
@@ -51,6 +46,10 @@ interface StopsViewProps {
   onPlanFrom: (stop: Stop) => void;
   onPlanTo: (stop: Stop) => void;
   onOpenRoute: (routeIdx: number, direction: number) => void;
+  userPos: UserLocation | null;
+  geoStatus: GeoStatus;
+  locating: boolean;
+  onRequestLocation: () => void;
 }
 
 export function StopsView({
@@ -65,12 +64,13 @@ export function StopsView({
   onPlanFrom,
   onPlanTo,
   onOpenRoute,
+  userPos,
+  geoStatus,
+  locating,
+  onRequestLocation,
 }: StopsViewProps) {
   const [query, setQuery] = useState("");
   const [depFilter, setDepFilter] = useState<"ALL" | "BRTS" | "RMTS">("ALL");
-  const [userPos, setUserPos] = useState<{ lat: number; lon: number } | null>(null);
-  const [geoStatus, setGeoStatus] = useState<GeoStatus>({ kind: "none" });
-  const [locating, setLocating] = useState(false);
   const t = getMessages(lang).stops;
 
   const stopsList = useMemo(() => {
@@ -136,33 +136,10 @@ export function StopsView({
     });
   }, [activeStop, departures, stopShareUrl, lang]);
 
-  function handleLocate() {
-    if (!navigator.geolocation) {
-      setGeoStatus({ kind: "unsupported" });
-      return;
-    }
-    setLocating(true);
-    setGeoStatus({ kind: "checking" });
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserPos({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-        setLocating(false);
-        const nearest = dataset.stops
-          .map((s) => haversineMeters(pos.coords.latitude, pos.coords.longitude, s.lat, s.lon))
-          .sort((a, b) => a - b)[0];
-        setGeoStatus(
-          nearest > 25000
-            ? { kind: "sorted-far", meters: nearest }
-            : { kind: "sorted-near" }
-        );
-      },
-      () => {
-        setLocating(false);
-        setGeoStatus({ kind: "denied" });
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  }
+  const activeStopDist = useMemo(() => {
+    if (!activeStop || !userPos) return null;
+    return haversineMeters(userPos.lat, userPos.lon, activeStop.lat, activeStop.lon);
+  }, [activeStop, userPos]);
 
   const geoMsg =
     geoStatus.kind === "unsupported"
@@ -199,6 +176,19 @@ export function StopsView({
               </h1>
               <p className="mt-0.5 font-mono text-[11.5px] tabular-nums text-muted">
                 #{activeStop.id} · {activeStop.trips.toLocaleString()} {t.busesPerDay}
+                {activeStopDist !== null && (
+                  <>
+                    {" · "}
+                    <span className="text-brts-text">
+                      {activeStopDist <= 25000
+                        ? t.walkFromYou(
+                            formatDistance(activeStopDist, lang),
+                            estimateWalkMinutes(activeStopDist)
+                          )
+                        : formatDistance(activeStopDist, lang)}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -339,7 +329,7 @@ export function StopsView({
           </h1>
           <button
             type="button"
-            onClick={handleLocate}
+            onClick={onRequestLocation}
             disabled={locating}
             className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink disabled:opacity-60"
           >

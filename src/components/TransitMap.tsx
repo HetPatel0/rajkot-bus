@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
-import { Layers } from "lucide-react";
+import { Layers, LocateFixed } from "lucide-react";
 import { getMessages, type Lang, type Messages } from "@/lib/i18n";
 import { localizeStopName } from "@/lib/stops-gu";
 import positronStyleBase from "@/lib/map-styles/positron.json";
@@ -15,11 +15,16 @@ if (typeof window !== "undefined") {
 }
 
 import {
+  estimateWalkMinutes,
+  formatDistance,
   getMainPattern,
+  haversineMeters,
+  type GeoStatus,
   type Itinerary,
   type RouteInfo,
   type Stop,
   type TransitDataset,
+  type UserLocation,
 } from "@/lib/transit";
 import {
   fetchRoadGeometry,
@@ -122,6 +127,11 @@ interface TransitMapProps {
   lang?: Lang;
   /** Registers an instant synchronous theme-paint handler so View Transitions capture the new map frame atomically. */
   themeApplyRef?: React.MutableRefObject<((next: "light" | "dark") => void) | null>;
+  userPos?: UserLocation | null;
+  geoStatus?: GeoStatus;
+  locating?: boolean;
+  locateTick?: number;
+  onRequestLocation?: () => void;
 }
 
 type GeoJsonFeature = {
@@ -142,22 +152,134 @@ const EMPTY_FC: GeoJsonCollection = {
   features: [],
 };
 
-function createPinElement(variant: "start" | "transfer" | "end" | "stop"): HTMLDivElement {
+function isInRajkotBounds(pos: UserLocation): boolean {
+  return (
+    pos.lon >= RAJKOT_BOUNDS[0][0] &&
+    pos.lon <= RAJKOT_BOUNDS[1][0] &&
+    pos.lat >= RAJKOT_BOUNDS[0][1] &&
+    pos.lat <= RAJKOT_BOUNDS[1][1]
+  );
+}
+
+function createPinElement(variant: "start" | "transfer" | "end" | "stop" | "walk"): HTMLDivElement {
   const el = document.createElement("div");
-  const size = variant === "stop" ? 14 : 13;
+  const size = variant === "stop" ? 14 : variant === "walk" ? 11 : 13;
   el.style.width = `${size}px`;
   el.style.height = `${size}px`;
   el.style.borderRadius = "9999px";
-  el.style.border = "2.5px solid #ffffff";
+  el.style.border = variant === "walk" ? "2px solid #3f3f3c" : "2.5px solid #ffffff";
   el.style.boxShadow = "0 1px 6px rgba(17,17,16,0.28)";
   el.style.backgroundColor =
     variant === "start" || variant === "stop"
       ? "#0d736d"
       : variant === "transfer"
       ? "#8a4b00"
+      : variant === "walk"
+      ? "#ffffff"
       : "#111110";
   el.style.cursor = "pointer";
   return el;
+}
+
+function createUserLocationElement(): HTMLDivElement {
+  const wrap = document.createElement("div");
+  wrap.style.position = "relative";
+  wrap.style.width = "18px";
+  wrap.style.height = "18px";
+  wrap.style.display = "flex";
+  wrap.style.alignItems = "center";
+  wrap.style.justifyContent = "center";
+
+  const halo = document.createElement("div");
+  halo.style.position = "absolute";
+  halo.style.inset = "0";
+  halo.style.borderRadius = "9999px";
+  halo.style.backgroundColor = "rgba(29, 78, 216, 0.22)";
+
+  const dot = document.createElement("div");
+  dot.style.position = "relative";
+  dot.style.width = "11px";
+  dot.style.height = "11px";
+  dot.style.borderRadius = "9999px";
+  dot.style.backgroundColor = "#1d4ed8";
+  dot.style.border = "2px solid #ffffff";
+  dot.style.boxShadow = "0 1px 5px rgba(17,17,16,0.32)";
+
+  wrap.appendChild(halo);
+  wrap.appendChild(dot);
+  return wrap;
+}
+
+function buildPopupNode(opts: {
+  title: string;
+  label?: string;
+  subtitle?: string;
+  stop?: Stop;
+  viewDeparturesLabel?: string;
+  onViewDepartures?: (stop: Stop) => void;
+}): HTMLElement {
+  const root = document.createElement("div");
+  root.style.lineHeight = "1.3";
+
+  const heading = document.createElement("div");
+  heading.style.color = "var(--fg-ink)";
+  if (opts.label) {
+    const strong = document.createElement("strong");
+    strong.textContent = `${opts.label} `;
+    heading.appendChild(strong);
+    heading.appendChild(document.createTextNode(opts.title));
+  } else {
+    heading.style.fontWeight = "600";
+    heading.textContent = opts.title;
+  }
+  root.appendChild(heading);
+
+  if (opts.subtitle) {
+    const sub = document.createElement("div");
+    sub.style.fontSize = "11px";
+    sub.style.color = "var(--fg-muted)";
+    sub.style.marginTop = "2px";
+    sub.style.fontVariantNumeric = "tabular-nums";
+    sub.textContent = opts.subtitle;
+    root.appendChild(sub);
+  }
+
+  if (opts.stop && opts.viewDeparturesLabel && opts.onViewDepartures) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = `${opts.viewDeparturesLabel} →`;
+    btn.style.marginTop = "6px";
+    btn.style.display = "inline-flex";
+    btn.style.alignItems = "center";
+    btn.style.fontSize = "11px";
+    btn.style.fontWeight = "600";
+    btn.style.color = "var(--accent-brts-text)";
+    btn.style.background = "transparent";
+    btn.style.border = "0";
+    btn.style.padding = "0";
+    btn.style.cursor = "pointer";
+    const targetStop = opts.stop;
+    const handler = opts.onViewDepartures;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handler(targetStop);
+    });
+    root.appendChild(btn);
+  }
+
+  return root;
+}
+
+function formatWalkSubtitle(
+  stop: Stop,
+  userPos: UserLocation | null | undefined,
+  mt: Messages["map"],
+  lang: Lang
+): string | null {
+  if (!userPos) return null;
+  const dist = haversineMeters(userPos.lat, userPos.lon, stop.lat, stop.lon);
+  if (dist > 25000) return null;
+  return mt.walkToStopPopup(estimateWalkMinutes(dist), formatDistance(dist, lang));
 }
 
 function buildStopsGeo(dataset: TransitDataset): GeoJsonCollection {
@@ -184,13 +306,23 @@ export function TransitMap({
   theme = "light",
   lang = "en",
   themeApplyRef,
+  userPos = null,
+  geoStatus = { kind: "none" },
+  locating = false,
+  locateTick = 0,
+  onRequestLocation,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const userPopupRef = useRef<maplibregl.Popup | null>(null);
   const activePopupRef = useRef<maplibregl.Popup | null>(null);
   const popupRenderersRef = useRef<
-    Array<{ popup: maplibregl.Popup; render: (m: Messages["map"], l: Lang) => string }>
+    Array<{
+      popup: maplibregl.Popup;
+      render: (m: Messages["map"], l: Lang, uPos: UserLocation | null) => HTMLElement;
+    }>
   >([]);
   const onSelectStopRef = useRef(onSelectStop);
   onSelectStopRef.current = onSelectStop;
@@ -200,16 +332,20 @@ export function TransitMap({
   themeRef.current = theme;
   const langRef = useRef(lang);
   langRef.current = lang;
+  const userPosRef = useRef<UserLocation | null>(userPos);
+  userPosRef.current = userPos;
   const appliedStyleModeRef = useRef<MapStyleKey>("positron");
   const appliedDetailedThemeRef = useRef<"light" | "dark" | null>(null);
   const hadSelectionRef = useRef(false);
   const selfHealedTileRef = useRef(false);
+  const lastLocateTickRef = useRef(locateTick);
   const allStopsGeoRef = useRef<GeoJsonCollection>(EMPTY_FC);
 
   const [styleKey, setStyleKey] = useState<MapStyleKey>("positron");
   const [mapReady, setMapReady] = useState(false);
   const [snappedStatus, setSnappedStatus] = useState<"idle" | "snapping" | "road" | "direct">("idle");
   const [webglErrorKind, setWebglErrorKind] = useState<"webgl" | "generic" | null>(null);
+  const [locateClickedHere, setLocateClickedHere] = useState(false);
   const t = getMessages(lang).map;
 
   if (dataset && allStopsGeoRef.current === EMPTY_FC) {
@@ -285,6 +421,25 @@ export function TransitMap({
 
     if (!map.getSource("route-legs")) {
       map.addSource("route-legs", { type: "geojson", data: EMPTY_FC });
+    }
+
+    if (!map.getSource("walk-legs")) {
+      map.addSource("walk-legs", { type: "geojson", data: EMPTY_FC });
+    }
+
+    if (!map.getLayer("walk-legs-line")) {
+      map.addLayer({
+        id: "walk-legs-line",
+        type: "line",
+        source: "walk-legs",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": isDark ? "#cfcfc8" : "#3f3f3c",
+          "line-width": 3,
+          "line-dasharray": [1.4, 1.4],
+          "line-opacity": 0.9,
+        },
+      });
     }
 
     if (!map.getLayer("route-legs-casing")) {
@@ -387,12 +542,11 @@ export function TransitMap({
       const mt = getMessages(currentLang).map;
       hoverPopup
         .setLngLat([lng, lat])
-        .setHTML(
-          `<div style="font-weight:600;line-height:1.25;color:var(--fg-ink)">${localizeStopName(name, currentLang)}</div>${
-            trips
-              ? `<div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${mt.busesPerDay(trips.toLocaleString())}</div>`
-              : ""
-          }`
+        .setDOMContent(
+          buildPopupNode({
+            title: localizeStopName(name, currentLang),
+            subtitle: trips ? mt.busesPerDay(trips.toLocaleString()) : undefined,
+          })
         )
         .addTo(map);
     };
@@ -453,6 +607,10 @@ export function TransitMap({
       hoverPopup.remove();
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      userMarkerRef.current?.remove();
+      userMarkerRef.current = null;
+      userPopupRef.current?.remove();
+      userPopupRef.current = null;
       activePopupRef.current?.remove();
       popupRenderersRef.current = [];
       map.remove();
@@ -517,13 +675,48 @@ export function TransitMap({
     }
   }, [styleKey, theme, mapReady]);
 
-  // Refresh active/attached popup copy when language changes without re-flying the map
+  // Refresh active/attached popup copy when language or user location changes without re-flying
   useEffect(() => {
     const mt = getMessages(lang).map;
     for (const entry of popupRenderersRef.current) {
-      entry.popup.setHTML(entry.render(mt, lang));
+      entry.popup.setDOMContent(entry.render(mt, lang, userPos));
     }
-  }, [lang]);
+    if (userPopupRef.current) {
+      userPopupRef.current.setText(mt.youAreHere);
+    }
+  }, [lang, userPos]);
+
+  // Render user location marker inside Rajkot bounds and fly when user explicitly clicks "My location"
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    userMarkerRef.current?.remove();
+    userMarkerRef.current = null;
+    userPopupRef.current?.remove();
+    userPopupRef.current = null;
+
+    if (!userPos || !isInRajkotBounds(userPos)) return;
+
+    const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setText(
+      getMessages(langRef.current).map.youAreHere
+    );
+    const marker = new maplibregl.Marker({ element: createUserLocationElement() })
+      .setLngLat([userPos.lon, userPos.lat])
+      .setPopup(popup)
+      .addTo(map);
+    userMarkerRef.current = marker;
+    userPopupRef.current = popup;
+
+    if (locateTick > lastLocateTickRef.current) {
+      lastLocateTickRef.current = locateTick;
+      map.flyTo({
+        center: [userPos.lon, userPos.lat],
+        zoom: Math.max(map.getZoom(), 14.6),
+        duration: 550,
+      });
+    }
+  }, [userPos, locateTick, mapReady]);
 
   // Render active selection (stop / route / itinerary) + async OSRM road snapping
   useEffect(() => {
@@ -538,14 +731,18 @@ export function TransitMap({
     popupRenderersRef.current = [];
 
     const lineSrc = map.getSource("route-legs") as maplibregl.GeoJSONSource | undefined;
+    const walkSrc = map.getSource("walk-legs") as maplibregl.GeoJSONSource | undefined;
     const stopSrc = map.getSource("route-stops") as maplibregl.GeoJSONSource | undefined;
     if (!lineSrc || !stopSrc) return;
 
     const clearOverlay = () => {
       lineSrc.setData(EMPTY_FC);
+      walkSrc?.setData(EMPTY_FC);
       stopSrc.setData(EMPTY_FC);
       setSnappedStatus("idle");
     };
+
+    const jumpToStop = (stop: Stop) => onSelectStopRef.current?.(stop);
 
     if (selection.kind === "none" || !dataset) {
       clearOverlay();
@@ -569,13 +766,24 @@ export function TransitMap({
         .addTo(map);
       markersRef.current.push(marker);
 
-      const renderStopHtml = (mt: Messages["map"], l: Lang) =>
-        `<div style="font-weight:600;color:var(--fg-ink)">${localizeStopName(s.name, l)}</div><div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${mt.busesPerDay(s.trips.toLocaleString())}</div>`;
+      const renderStopNode = (mt: Messages["map"], l: Lang, uPos: UserLocation | null) => {
+        const walkLine = formatWalkSubtitle(s, uPos, mt, l);
+        const base = mt.busesPerDay(s.trips.toLocaleString());
+        return buildPopupNode({
+          title: localizeStopName(s.name, l),
+          subtitle: walkLine ? `${base} · ${walkLine}` : base,
+          stop: s,
+          viewDeparturesLabel: mt.viewDepartures,
+          onViewDepartures: jumpToStop,
+        });
+      };
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false })
         .setLngLat([s.lon, s.lat])
-        .setHTML(renderStopHtml(getMessages(langRef.current).map, langRef.current))
+        .setDOMContent(
+          renderStopNode(getMessages(langRef.current).map, langRef.current, userPosRef.current)
+        )
         .addTo(map);
-      popupRenderersRef.current.push({ popup, render: renderStopHtml });
+      popupRenderersRef.current.push({ popup, render: renderStopNode });
       activePopupRef.current = popup;
 
       map.flyTo({ center: [s.lon, s.lat], zoom: 14.8, duration: 550 });
@@ -594,6 +802,7 @@ export function TransitMap({
     };
 
     if (selection.kind === "route") {
+      walkSrc?.setData(EMPTY_FC);
       const pat = getMainPattern(dataset, selection.route, selection.direction);
       if (!pat) {
         clearOverlay();
@@ -628,12 +837,30 @@ export function TransitMap({
       const end = stops[stops.length - 1];
       const mt = getMessages(langRef.current).map;
       const curLang = langRef.current;
-      const renderStart = (m: Messages["map"], l: Lang) =>
-        `<strong>${m.startLabel}</strong> ${localizeStopName(start.name, l)}`;
+      const curUser = userPosRef.current;
+      const renderStart = (m: Messages["map"], l: Lang, uPos: UserLocation | null) =>
+        buildPopupNode({
+          label: m.startLabel,
+          title: localizeStopName(start.name, l),
+          subtitle: formatWalkSubtitle(start, uPos, m, l) ?? undefined,
+          stop: start,
+          viewDeparturesLabel: m.viewDepartures,
+          onViewDepartures: jumpToStop,
+        });
       const renderEnd = (m: Messages["map"], l: Lang) =>
-        `<strong>${m.endLabel}</strong> ${localizeStopName(end.name, l)}`;
-      const startPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderStart(mt, curLang));
-      const endPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderEnd(mt, curLang));
+        buildPopupNode({
+          label: m.endLabel,
+          title: localizeStopName(end.name, l),
+          stop: end,
+          viewDeparturesLabel: m.viewDepartures,
+          onViewDepartures: jumpToStop,
+        });
+      const startPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+        renderStart(mt, curLang, curUser)
+      );
+      const endPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+        renderEnd(mt, curLang)
+      );
       popupRenderersRef.current.push(
         { popup: startPopup, render: renderStart },
         { popup: endPopup, render: renderEnd }
@@ -670,6 +897,87 @@ export function TransitMap({
       const legStops = itinerary.legs.map((leg) => leg.stopIndices.map((idx) => dataset.stops[idx]));
       const legColors = itinerary.legs.map((leg) => (leg.route.type === "BRTS" ? "#0d736d" : "#1d4ed8"));
 
+      const walkFeatures: GeoJsonFeature[] = [];
+      const walkBounds: LngLat[] = [];
+      if (itinerary.walkFrom) {
+        const wFrom = dataset.stops[itinerary.walkFrom.fromStopIdx];
+        const wTo = dataset.stops[itinerary.walkFrom.toStopIdx];
+        if (wFrom && wTo) {
+          walkFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [wFrom.lon, wFrom.lat],
+                [wTo.lon, wTo.lat],
+              ],
+            },
+            properties: {},
+          });
+          walkBounds.push([wFrom.lon, wFrom.lat], [wTo.lon, wTo.lat]);
+          const wf = itinerary.walkFrom;
+          const renderWalkFrom = (m: Messages["map"], l: Lang) =>
+            buildPopupNode({
+              title: localizeStopName(wFrom.name, l),
+              subtitle: m.walkToBoardPopup(
+                wf.minutes,
+                formatDistance(wf.meters, l),
+                localizeStopName(wTo.name, l)
+              ),
+              stop: wFrom,
+              viewDeparturesLabel: m.viewDepartures,
+              onViewDepartures: jumpToStop,
+            });
+          const walkPopup = new maplibregl.Popup({ offset: 10 }).setDOMContent(
+            renderWalkFrom(getMessages(langRef.current).map, langRef.current)
+          );
+          popupRenderersRef.current.push({ popup: walkPopup, render: renderWalkFrom });
+          markersRef.current.push(
+            new maplibregl.Marker({ element: createPinElement("walk") })
+              .setLngLat([wFrom.lon, wFrom.lat])
+              .setPopup(walkPopup)
+              .addTo(map)
+          );
+        }
+      }
+      if (itinerary.walkTo) {
+        const wFrom = dataset.stops[itinerary.walkTo.fromStopIdx];
+        const wTo = dataset.stops[itinerary.walkTo.toStopIdx];
+        if (wFrom && wTo) {
+          walkFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [wFrom.lon, wFrom.lat],
+                [wTo.lon, wTo.lat],
+              ],
+            },
+            properties: {},
+          });
+          walkBounds.push([wFrom.lon, wFrom.lat], [wTo.lon, wTo.lat]);
+          const renderWalkEnd = (m: Messages["map"], l: Lang) =>
+            buildPopupNode({
+              label: m.endLabel,
+              title: localizeStopName(wTo.name, l),
+              stop: wTo,
+              viewDeparturesLabel: m.viewDepartures,
+              onViewDepartures: jumpToStop,
+            });
+          const walkEndPopup = new maplibregl.Popup({ offset: 10 }).setDOMContent(
+            renderWalkEnd(getMessages(langRef.current).map, langRef.current)
+          );
+          popupRenderersRef.current.push({ popup: walkEndPopup, render: renderWalkEnd });
+          markersRef.current.push(
+            new maplibregl.Marker({ element: createPinElement("walk") })
+              .setLngLat([wTo.lon, wTo.lat])
+              .setPopup(walkEndPopup)
+              .addTo(map)
+          );
+        }
+      }
+      walkSrc?.setData({ type: "FeatureCollection", features: walkFeatures });
+
       const updateLegs = (coordsPerLeg: LngLat[][]) => {
         lineSrc.setData({
           type: "FeatureCollection",
@@ -699,12 +1007,30 @@ export function TransitMap({
 
       const mt = getMessages(langRef.current).map;
       const curLang = langRef.current;
-      const renderBoard = (m: Messages["map"], l: Lang) =>
-        `<strong>${m.boardLabel}</strong> ${localizeStopName(start.name, l)}`;
+      const curUser = userPosRef.current;
+      const renderBoard = (m: Messages["map"], l: Lang, uPos: UserLocation | null) =>
+        buildPopupNode({
+          label: m.boardLabel,
+          title: localizeStopName(start.name, l),
+          subtitle: formatWalkSubtitle(start, uPos, m, l) ?? undefined,
+          stop: start,
+          viewDeparturesLabel: m.viewDepartures,
+          onViewDepartures: jumpToStop,
+        });
       const renderAlight = (m: Messages["map"], l: Lang) =>
-        `<strong>${m.alightLabel}</strong> ${localizeStopName(end.name, l)}`;
-      const boardPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderBoard(mt, curLang));
-      const alightPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderAlight(mt, curLang));
+        buildPopupNode({
+          label: m.alightLabel,
+          title: localizeStopName(end.name, l),
+          stop: end,
+          viewDeparturesLabel: m.viewDepartures,
+          onViewDepartures: jumpToStop,
+        });
+      const boardPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+        renderBoard(mt, curLang, curUser)
+      );
+      const alightPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+        renderAlight(mt, curLang)
+      );
       popupRenderersRef.current.push(
         { popup: boardPopup, render: renderBoard },
         { popup: alightPopup, render: renderAlight }
@@ -724,8 +1050,17 @@ export function TransitMap({
       if (itinerary.transferStopIdx !== null) {
         const xfer = dataset.stops[itinerary.transferStopIdx];
         const renderXfer = (m: Messages["map"], l: Lang) =>
-          `<strong>${m.transferLabel}</strong> ${localizeStopName(xfer.name, l)}<br/><span style="font-size:11px;color:var(--fg-muted)">${m.waitApprox(itinerary.transferWaitMin)}</span>`;
-        const xferPopup = new maplibregl.Popup({ offset: 12 }).setHTML(renderXfer(mt, curLang));
+          buildPopupNode({
+            label: m.transferLabel,
+            title: localizeStopName(xfer.name, l),
+            subtitle: m.waitApprox(itinerary.transferWaitMin),
+            stop: xfer,
+            viewDeparturesLabel: m.viewDepartures,
+            onViewDepartures: jumpToStop,
+          });
+        const xferPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+          renderXfer(mt, curLang)
+        );
         popupRenderersRef.current.push({ popup: xferPopup, render: renderXfer });
         markersRef.current.push(
           new maplibregl.Marker({ element: createPinElement("transfer") })
@@ -737,7 +1072,7 @@ export function TransitMap({
 
       const fallbackLegs = legStops.map((s) => straightLineCoords(s));
       updateLegs(fallbackLegs);
-      fitCoords(fallbackLegs.flat());
+      fitCoords([...fallbackLegs.flat(), ...walkBounds]);
       setSnappedStatus("snapping");
 
       Promise.all(
@@ -771,26 +1106,61 @@ export function TransitMap({
     <div className={`map-loading-grid relative overflow-hidden ${className}`}>
       <div ref={containerRef} className="h-full w-full" aria-label={t.ariaLabel} />
 
-      {/* Swiss hairline map style toggle + road-snap indicator */}
-      <div className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1.5">
-        {snappedStatus !== "idle" && (
-          <span className="rounded-md border border-line bg-surface/92 px-2 py-1 text-[11px] font-medium text-muted backdrop-blur-md">
-            {snappedStatus === "snapping"
-              ? t.snapping
-              : snappedStatus === "road"
-              ? t.roadPath
-              : t.directLine}
+      {/* Swiss hairline map controls: road-snap badge, My location, style toggle */}
+      <div className="pointer-events-none absolute right-3 top-3 z-10 flex flex-col items-end gap-1.5">
+        <div className="flex items-center gap-1.5">
+          {snappedStatus !== "idle" && (
+            <span className="rounded-md border border-line bg-surface/92 px-2 py-1 text-[11px] font-medium text-muted backdrop-blur-md">
+              {snappedStatus === "snapping"
+                ? t.snapping
+                : snappedStatus === "road"
+                ? t.roadPath
+                : t.directLine}
+            </span>
+          )}
+          {onRequestLocation && (
+            <button
+              type="button"
+              onClick={() => {
+                setLocateClickedHere(true);
+                onRequestLocation();
+              }}
+              disabled={locating}
+              aria-label={t.myLocationAria}
+              title={t.myLocationTitle}
+              className={`pointer-events-auto inline-flex h-[30px] w-[30px] items-center justify-center rounded-md border bg-surface/92 shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface backdrop-blur-md disabled:opacity-60 ${
+                userPos && isInRajkotBounds(userPos)
+                  ? "border-brts-text/40 text-brts-text"
+                  : "border-line text-ink"
+              }`}
+            >
+              <LocateFixed
+                className={`h-3.5 w-3.5 ${locating ? "animate-pulse text-brts-text" : ""}`}
+                strokeWidth={1.85}
+              />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setStyleKey((k) => (k === "positron" ? "liberty" : "positron"))}
+            className="pointer-events-auto inline-flex h-[30px] items-center gap-1.5 rounded-md border border-line bg-surface/92 px-2.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface backdrop-blur-md"
+            title={t.switchDetailTitle}
+          >
+            <Layers className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
+            {styleKey === "positron" ? t.minimal : t.detailed}
+          </button>
+        </div>
+
+        {locateClickedHere && geoStatus.kind === "denied" && (
+          <span className="rounded-md border border-amber-ink/25 bg-amber-soft px-2 py-1 text-[11px] font-medium text-amber-ink shadow-sm">
+            {t.myLocationDenied}
           </span>
         )}
-        <button
-          type="button"
-          onClick={() => setStyleKey((k) => (k === "positron" ? "liberty" : "positron"))}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface backdrop-blur-md"
-          title={t.switchDetailTitle}
-        >
-          <Layers className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
-          {styleKey === "positron" ? t.minimal : t.detailed}
-        </button>
+        {locateClickedHere && geoStatus.kind === "sorted-far" && (
+          <span className="rounded-md border border-line bg-surface/92 px-2 py-1 text-[11px] font-medium text-muted shadow-sm backdrop-blur-md">
+            {t.myLocationFar(formatDistance(geoStatus.meters, lang))}
+          </span>
+        )}
       </div>
 
       {/* Quiet bottom-left legend key */}
