@@ -116,7 +116,7 @@ export function StopsView({
   if (activeStop) {
     const isFav = favorites.includes(activeStop.idx);
     return (
-      <div className="flex min-h-full flex-col bg-white">
+      <div className="flex min-h-full flex-col bg-surface">
         <div className="border-b border-line px-4 py-4 sm:px-5">
           <button
             type="button"
@@ -143,7 +143,7 @@ export function StopsView({
               aria-pressed={isFav}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${
                 isFav
-                  ? "border-amber-300 bg-amber-soft text-amber-ink"
+                  ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
                   : "border-line text-muted hover:border-line-strong hover:text-ink"
               }`}
             >
@@ -155,7 +155,7 @@ export function StopsView({
             <button
               type="button"
               onClick={() => onPlanFrom(activeStop)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-ink px-3 text-[12px] font-medium text-white transition hover:bg-neutral-800"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-ink px-3 text-[12px] font-medium text-surface transition hover:opacity-90"
             >
               <Navigation className="h-3 w-3" />
               From here
@@ -163,16 +163,16 @@ export function StopsView({
             <button
               type="button"
               onClick={() => onPlanTo(activeStop)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
             >
               To here
             </button>
             <button
               type="button"
               onClick={() => onOpenStopOnMap(activeStop.idx)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
             >
-              <MapIcon className="h-3 w-3 text-brts" />
+              <MapIcon className="h-3 w-3 text-brts-text" />
               Map
             </button>
           </div>
@@ -236,7 +236,7 @@ export function StopsView({
                 <div className="shrink-0 text-right tabular-nums">
                   <div
                     className={`text-[13.5px] font-semibold ${
-                      d.nextDay ? "text-amber-ink" : d.waitMin <= 10 ? "text-brts" : "text-ink"
+                      d.nextDay ? "text-amber-ink" : d.waitMin <= 10 ? "text-brts-text" : "text-ink"
                     }`}
                   >
                     {d.nextDay ? "Tomorrow" : formatCountdown(d.waitMin)}
@@ -256,7 +256,7 @@ export function StopsView({
   // Stop directory view
   return (
     <div className="flex flex-col">
-      <div className="border-b border-line bg-white px-4 pt-5 pb-4 sm:px-5">
+      <div className="border-b border-line bg-surface px-4 pt-5 pb-4 sm:px-5">
         <div className="mb-3.5 flex items-center justify-between gap-3">
           <h1 className="text-[16px] font-semibold tracking-[-0.025em] text-ink">
             Stops
@@ -265,9 +265,9 @@ export function StopsView({
             type="button"
             onClick={handleLocate}
             disabled={locating}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 text-[12px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink disabled:opacity-60"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink disabled:opacity-60"
           >
-            <LocateFixed className="h-3.5 w-3.5 text-brts" />
+            <LocateFixed className="h-3.5 w-3.5 text-brts-text" />
             {locating ? "Locating…" : "Near me"}
           </button>
         </div>
@@ -280,7 +280,7 @@ export function StopsView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={`Search ${dataset.meta.stopCount.toLocaleString()} stops`}
             aria-label="Search stops"
-            className="h-10 w-full rounded-lg border border-line bg-white pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
+            className="h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           />
           {!query && (
             <kbd
@@ -304,7 +304,7 @@ export function StopsView({
                   key={idx}
                   type="button"
                   onClick={() => onSelectStop(idx)}
-                  className="inline-flex items-center gap-1 rounded-[5px] border border-amber-200 bg-amber-soft px-2 py-0.5 text-[11.5px] font-medium text-amber-ink transition hover:opacity-85"
+                  className="inline-flex items-center gap-1 rounded-[5px] border border-amber-ink/25 bg-amber-soft px-2 py-0.5 text-[11.5px] font-medium text-amber-ink transition hover:opacity-85"
                 >
                   <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
                   {s.name}
@@ -320,7 +320,7 @@ export function StopsView({
         <span>{userPos ? "distance" : "buses / day"}</span>
       </div>
 
-      <div className="divide-y divide-line/70 bg-white">
+      <div className="divide-y divide-line/70 bg-surface">
         {stopsList.map(({ stop, dist }) => (
           <button
             key={stop.idx}

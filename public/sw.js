@@ -1,5 +1,5 @@
-const CACHE = "rajkot-bus-next-v2";
-const STATIC_ASSETS = ["/transit-data.json", "/manifest.webmanifest", "/icon.svg"];
+const CACHE = "rajkot-bus-next-v3";
+const STATIC_ASSETS = ["/transit-data.json", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -22,7 +22,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  if (url.pathname === "/transit-data.json" || url.pathname === "/icon.svg") {
+  if (url.pathname === "/transit-data.json") {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;

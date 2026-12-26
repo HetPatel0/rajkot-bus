@@ -98,7 +98,7 @@ export function PlanView({
   return (
     <div className="flex flex-col">
       {/* Unified journey composer */}
-      <section className="px-4 pt-5 pb-4 sm:px-5 border-b border-line bg-white">
+      <section className="px-4 pt-5 pb-4 sm:px-5 border-b border-line bg-surface">
         <div className="mb-3.5 flex items-center justify-between gap-3">
           <h1 className="text-[16px] font-semibold tracking-[-0.025em] text-ink">
             Plan
@@ -131,7 +131,7 @@ export function PlanView({
         </div>
 
         {/* Single connected origin–destination vessel (Swiss timetable style) */}
-        <div className="relative rounded-lg border border-line bg-white transition focus-within:border-ink">
+        <div className="relative rounded-lg border border-line bg-surface transition focus-within:border-ink">
           {/* Hairline vertical track connecting origin & destination dots */}
           <span
             aria-hidden="true"
@@ -163,7 +163,7 @@ export function PlanView({
               onClick={handleSwap}
               title="Swap origin and destination"
               aria-label="Swap origin and destination"
-              className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-md border border-line bg-white text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+              className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
             >
               <ArrowDownUp className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
@@ -187,7 +187,7 @@ export function PlanView({
       </section>
 
       {/* Main body: either discovery lists or computed itineraries */}
-      <section className="flex-1 bg-white">
+      <section className="flex-1 bg-surface">
         {!fromStop || !toStop ? (
           <div>
             {/* Recent searches */}
@@ -286,7 +286,7 @@ export function PlanView({
               )}
             </div>
 
-            <div className="divide-y divide-line bg-white">
+            <div className="divide-y divide-line bg-surface">
               {itineraries.map((it) => {
                 const isSelected = activeItinerary?.id === it.id;
                 return (
@@ -334,7 +334,7 @@ export function PlanView({
                             it.nextDay
                               ? "text-amber-ink"
                               : isSelected
-                              ? "text-brts"
+                              ? "text-brts-text"
                               : "text-ink"
                           }`}
                         >
@@ -388,9 +388,9 @@ export function PlanView({
                         <button
                           type="button"
                           onClick={() => onOpenItineraryOnMap(it)}
-                          className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas lg:hidden"
+                          className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-[11.5px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas lg:hidden"
                         >
-                          <MapIcon className="h-3 w-3 text-brts" />
+                          <MapIcon className="h-3 w-3 text-brts-text" />
                           View route on map
                         </button>
                       </div>

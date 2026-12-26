@@ -30,9 +30,15 @@ export type MapSelection =
 
 type MapStyleKey = "positron" | "liberty";
 
-const STYLE_URLS: Record<MapStyleKey, string> = {
-  positron: "https://tiles.openfreemap.org/styles/positron",
-  liberty: "https://tiles.openfreemap.org/styles/liberty",
+const STYLE_URLS: Record<"light" | "dark", Record<MapStyleKey, string>> = {
+  light: {
+    positron: "https://tiles.openfreemap.org/styles/positron",
+    liberty: "https://tiles.openfreemap.org/styles/liberty",
+  },
+  dark: {
+    positron: "https://tiles.openfreemap.org/styles/dark",
+    liberty: "https://tiles.openfreemap.org/styles/fiord",
+  },
 };
 
 const RAJKOT_CENTER: LngLat = [70.7995, 22.299];
@@ -42,6 +48,7 @@ interface TransitMapProps {
   selection: MapSelection;
   onSelectStop?: (stop: Stop) => void;
   className?: string;
+  theme?: "light" | "dark";
 }
 
 type GeoJsonFeature = {
@@ -85,6 +92,7 @@ export function TransitMap({
   selection,
   onSelectStop,
   className = "h-full w-full",
+  theme = "light",
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -92,6 +100,8 @@ export function TransitMap({
   const activePopupRef = useRef<maplibregl.Popup | null>(null);
   const onSelectStopRef = useRef(onSelectStop);
   onSelectStopRef.current = onSelectStop;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
 
   const [styleKey, setStyleKey] = useState<MapStyleKey>("positron");
   const [mapReady, setMapReady] = useState(false);
@@ -117,6 +127,10 @@ export function TransitMap({
   }
 
   function installLayers(map: maplibregl.Map) {
+    const isDark = themeRef.current === "dark";
+    const stroke = isDark ? "#111110" : "#ffffff";
+    const labelColor = isDark ? "#e6e6e0" : "#1f2937";
+
     if (!map.getSource("all-stops")) {
       map.addSource("all-stops", {
         type: "geojson",
@@ -133,9 +147,9 @@ export function TransitMap({
         minzoom: 12.2,
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 12.2, 2.2, 16, 5],
-          "circle-color": "#6b7280",
+          "circle-color": isDark ? "#9e9e96" : "#6b7280",
           "circle-opacity": ["interpolate", ["linear"], ["zoom"], 12.2, 0.35, 14, 0.72],
-          "circle-stroke-color": "#ffffff",
+          "circle-stroke-color": stroke,
           "circle-stroke-width": 1.1,
         },
       });
@@ -149,9 +163,9 @@ export function TransitMap({
         filter: ["==", ["get", "major"], 1],
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 3, 15, 5.5],
-          "circle-color": "#0d736d",
+          "circle-color": isDark ? "#14b8a6" : "#0d736d",
           "circle-opacity": 0.9,
-          "circle-stroke-color": "#ffffff",
+          "circle-stroke-color": stroke,
           "circle-stroke-width": 1.5,
         },
       });
@@ -172,8 +186,8 @@ export function TransitMap({
           "text-max-width": 10,
         },
         paint: {
-          "text-color": "#1f2937",
-          "text-halo-color": "#ffffff",
+          "text-color": labelColor,
+          "text-halo-color": stroke,
           "text-halo-width": 1.5,
         },
       });
@@ -190,7 +204,7 @@ export function TransitMap({
         source: "route-legs",
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": "#ffffff",
+          "line-color": stroke,
           "line-width": 8,
           "line-opacity": 0.92,
         },
@@ -222,7 +236,7 @@ export function TransitMap({
         source: "route-stops",
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.8, 15, 4.5],
-          "circle-color": "#ffffff",
+          "circle-color": stroke,
           "circle-stroke-color": ["get", "color"],
           "circle-stroke-width": 2,
         },
@@ -236,9 +250,13 @@ export function TransitMap({
 
     let map: maplibregl.Map;
     try {
+      const initialTheme: "light" | "dark" =
+        document.documentElement.classList.contains("dark") ? "dark" : themeRef.current;
+      themeRef.current = initialTheme;
+      appliedStyleRef.current = STYLE_URLS[initialTheme].positron;
       map = new maplibregl.Map({
         container: containerRef.current,
-        style: STYLE_URLS.positron,
+        style: STYLE_URLS[initialTheme].positron,
         center: RAJKOT_CENTER,
         zoom: 12.1,
         attributionControl: { compact: true },
@@ -273,8 +291,8 @@ export function TransitMap({
       hoverPopup
         .setLngLat([lng, lat])
         .setHTML(
-          `<div style="font-weight:600;line-height:1.25;color:#111110">${name}</div>${
-            trips ? `<div style="font-size:11px;color:#5a5a55;margin-top:2px;font-variant-numeric:tabular-nums">${trips.toLocaleString()} buses/day</div>` : ""
+          `<div style="font-weight:600;line-height:1.25;color:var(--fg-ink)">${name}</div>${
+            trips ? `<div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${trips.toLocaleString()} buses/day</div>` : ""
           }`
         )
         .addTo(map);
@@ -322,18 +340,17 @@ export function TransitMap({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataset]);
 
-  // Switch between Positron (minimal) and Liberty (detailed)
-  const initialStyleRef = useRef(true);
+  // Switch between Positron/Liberty (light) or Dark/Fiord (dark)
+  const appliedStyleRef = useRef<string>("");
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (initialStyleRef.current) {
-      initialStyleRef.current = false;
-      return;
-    }
+    const nextUrl = STYLE_URLS[theme][styleKey];
+    if (!appliedStyleRef.current || appliedStyleRef.current === nextUrl) return;
+    appliedStyleRef.current = nextUrl;
     setMapReady(false);
-    map.setStyle(STYLE_URLS[styleKey]);
-  }, [styleKey]);
+    map.setStyle(nextUrl);
+  }, [styleKey, theme]);
 
   // Render active selection (stop / route / itinerary) + async OSRM road snapping
   useEffect(() => {
@@ -375,7 +392,7 @@ export function TransitMap({
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false })
         .setLngLat([s.lon, s.lat])
         .setHTML(
-          `<div style="font-weight:600;color:#111110">${s.name}</div><div style="font-size:11px;color:#5a5a55;margin-top:2px;font-variant-numeric:tabular-nums">${s.trips.toLocaleString()} buses/day</div>`
+          `<div style="font-weight:600;color:var(--fg-ink)">${s.name}</div><div style="font-size:11px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums">${s.trips.toLocaleString()} buses/day</div>`
         )
         .addTo(map);
       activePopupRef.current = popup;
@@ -547,7 +564,7 @@ export function TransitMap({
       {/* Swiss hairline map style toggle + road-snap indicator */}
       <div className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1.5">
         {snappedStatus !== "idle" && (
-          <span className="rounded-md border border-line bg-white/92 px-2 py-1 text-[11px] font-medium text-muted backdrop-blur-md">
+          <span className="rounded-md border border-line bg-surface/92 px-2 py-1 text-[11px] font-medium text-muted backdrop-blur-md">
             {snappedStatus === "snapping"
               ? "Snapping…"
               : snappedStatus === "road"
@@ -558,7 +575,7 @@ export function TransitMap({
         <button
           type="button"
           onClick={() => setStyleKey((k) => (k === "positron" ? "liberty" : "positron"))}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-md border border-line bg-white/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(17_17_16/0.06)] transition hover:bg-white backdrop-blur-md"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface backdrop-blur-md"
           title="Switch map detail"
         >
           <Layers className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
@@ -567,7 +584,7 @@ export function TransitMap({
       </div>
 
       {/* Quiet bottom-left legend key */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-md border border-line bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(17_17_16/0.05)] backdrop-blur-md">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md">
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brts" />
           {selection.kind === "none" ? "Major hub" : "BRTS"}

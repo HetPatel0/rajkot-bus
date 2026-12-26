@@ -82,7 +82,7 @@ export function RoutesView({
   // Route detail view
   if (activeRoute && activePattern) {
     return (
-      <div className="flex min-h-full flex-col bg-white">
+      <div className="flex min-h-full flex-col bg-surface">
         <div className="border-b border-line px-4 py-4 sm:px-5">
           <div className="mb-3 flex items-center justify-between">
             <button
@@ -96,9 +96,9 @@ export function RoutesView({
             <button
               type="button"
               onClick={() => onOpenRouteOnMap(activeRoute, activePattern.d)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
             >
-              <MapIcon className="h-3 w-3 text-brts" />
+              <MapIcon className="h-3 w-3 text-brts-text" />
               Map
             </button>
           </div>
@@ -131,8 +131,8 @@ export function RoutesView({
                     onClick={() => onSelectRoute(activeRoute.idx, dir)}
                     className={`rounded-md border px-2.5 py-1 text-[12px] font-medium transition ${
                       isDir
-                        ? "border-ink bg-ink text-white"
-                        : "border-line bg-white text-muted hover:border-line-strong hover:text-ink"
+                        ? "border-ink bg-ink text-surface"
+                        : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
                     }`}
                   >
                     To {pat?.h || `Direction ${dir}`}
@@ -175,12 +175,12 @@ export function RoutesView({
               const isFirst = i === 0;
               const isLast = i === activePattern.s.length - 1;
               const dotClass = isFirst
-                ? "bg-brts border-white ring-1 ring-brts"
+                ? "bg-brts border-surface ring-1 ring-brts"
                 : isLast
-                ? "bg-ink border-white ring-1 ring-ink"
+                ? "bg-ink border-surface ring-1 ring-ink"
                 : activeRoute.type === "BRTS"
-                ? "bg-white border-brts"
-                : "bg-white border-rmts";
+                ? "bg-surface border-brts"
+                : "bg-surface border-rmts";
               return (
                 <li key={`${sIdx}-${i}`} className="relative pb-2.5 last:pb-0">
                   <span
@@ -191,7 +191,7 @@ export function RoutesView({
                     <button
                       type="button"
                       onClick={() => onOpenStop(sIdx)}
-                      className={`text-left text-[13px] transition hover:text-brts hover:underline ${
+                      className={`text-left text-[13px] transition hover:text-brts-text hover:underline ${
                         isFirst || isLast ? "font-semibold text-ink" : "text-ink-secondary"
                       }`}
                     >
@@ -213,7 +213,7 @@ export function RoutesView({
   // Routes list view
   return (
     <div className="flex flex-col">
-      <div className="border-b border-line bg-white px-4 pt-5 pb-0 sm:px-5">
+      <div className="border-b border-line bg-surface px-4 pt-5 pb-0 sm:px-5">
         <h1 className="mb-3.5 text-[16px] font-semibold tracking-[-0.025em] text-ink">
           Routes
         </h1>
@@ -226,7 +226,7 @@ export function RoutesView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Route or stop (e.g. B1, R83, Gondal)"
             aria-label="Search routes"
-            className="h-10 w-full rounded-lg border border-line bg-white pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
+            className="h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           />
           {!query && (
             <kbd
@@ -274,7 +274,7 @@ export function RoutesView({
         </div>
       </div>
 
-      <div className="divide-y divide-line/70 bg-white">
+      <div className="divide-y divide-line/70 bg-surface">
         {filteredRoutes.map((r) => (
           <button
             key={r.idx}

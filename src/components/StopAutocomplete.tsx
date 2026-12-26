@@ -83,7 +83,7 @@ export function StopAutocomplete({
           aria-hidden="true"
           className={`pointer-events-none absolute left-3.5 h-[7px] w-[7px] rounded-full ${
             dotVariant === "origin"
-              ? "border-[1.75px] border-ink bg-white"
+              ? "border-[1.75px] border-ink bg-surface"
               : "bg-brts"
           }`}
         />
@@ -136,7 +136,7 @@ export function StopAutocomplete({
           className={
             borderless
               ? "h-11 w-full bg-transparent pl-8 pr-20 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint focus:outline-none"
-              : "h-10 w-full rounded-lg border border-line bg-white pl-8 pr-11 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
+              : "h-10 w-full rounded-lg border border-line bg-surface pl-8 pr-11 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           }
         />
 
@@ -173,7 +173,7 @@ export function StopAutocomplete({
           ref={listboxRef}
           id={listboxId}
           role="listbox"
-          className="absolute left-0 right-0 z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-[0_12px_32px_-8px_rgba(17,17,16,0.14)]"
+          className="absolute left-0 right-0 z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.22)]"
         >
           {suggestions.length === 0 ? (
             <li className="px-3 py-3 text-center text-xs text-muted">

@@ -1,44 +1,107 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 
-  /* Architectural light-mode palette: warm neutral stone paper + crisp ink */
-  --color-canvas: #f6f6f5;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f1f1ef;
-  --color-surface-hover: #eaeae7;
-  --color-ink: #111110;
-  --color-ink-secondary: #3f3f3c;
-  --color-muted: #5a5a55;
-  --color-faint: #6c6c66; /* ≥5.2:1 on white */
-  --color-line: #e5e5e2;
-  --color-line-strong: #cfcfca;
+  /* Mapped to CSS variables so light & dark swap seamlessly */
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-subtle: var(--bg-surface-subtle);
+  --color-surface-hover: var(--bg-surface-hover);
+  --color-ink: var(--fg-ink);
+  --color-ink-secondary: var(--fg-ink-secondary);
+  --color-muted: var(--fg-muted);
+  --color-faint: var(--fg-faint);
+  --color-line: var(--border-line);
+  --color-line-strong: var(--border-line-strong);
+  --color-brts: var(--accent-brts);
+  --color-brts-text: var(--accent-brts-text);
+  --color-brts-soft: var(--accent-brts-soft);
+  --color-rmts: var(--accent-rmts);
+  --color-rmts-soft: var(--accent-rmts-soft);
+  --color-amber-soft: var(--accent-amber-soft);
+  --color-amber-ink: var(--accent-amber-ink);
+}
 
-  /* Color reserved purely for transit data */
-  --color-brts: #0d736d;
-  --color-brts-soft: #e9f3f2;
-  --color-rmts: #1d4ed8;
-  --color-rmts-soft: #edf2fe;
-  --color-amber-soft: #fbf3e4;
-  --color-amber-ink: #8a4b00;
+:root {
+  color-scheme: light;
+  --bg-canvas: #f6f6f5;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f1f1ef;
+  --bg-surface-hover: #eaeae7;
+  --fg-ink: #111110;
+  --fg-ink-secondary: #3f3f3c;
+  --fg-muted: #5a5a55;
+  --fg-faint: #6c6c66; /* ≥5.2:1 on white */
+  --border-line: #e5e5e2;
+  --border-line-strong: #cfcfca;
+
+  --accent-brts: #0d736d;
+  --accent-brts-text: #0b6862;
+  --accent-brts-soft: #e9f3f2;
+  --accent-rmts: #1d4ed8;
+  --accent-rmts-soft: #edf2fe;
+  --accent-amber-soft: #fbf3e4;
+  --accent-amber-ink: #8a4b00;
+
+  --selection-bg: #d6ecea;
+  --selection-fg: #083936;
+  --scrollbar-thumb: #d4d4cf;
+  --map-bg: #eeeeec;
+  --map-dot: #d6d6d2;
+  --map-ctrl-bg: rgb(255 255 255 / 0.92);
+  --map-attrib-bg: rgb(255 255 255 / 0.82);
+  --map-popup-bg: #ffffff;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #0b0b0a;
+  --bg-surface: #111110;
+  --bg-surface-subtle: #181816;
+  --bg-surface-hover: #21211e;
+  --fg-ink: #f4f4f1;
+  --fg-ink-secondary: #cfcfc8;
+  --fg-muted: #9e9e96;
+  --fg-faint: #8a8a82; /* ≥5.4:1 on #111110 */
+  --border-line: #232320;
+  --border-line-strong: #353530;
+
+  --accent-brts: #0f766e; /* ≥5.4:1 with white badge text */
+  --accent-brts-text: #2dd4bf; /* ≥10:1 on #111110 */
+  --accent-brts-soft: #0f2624;
+  --accent-rmts: #2563eb; /* ≥5.2:1 with white badge text */
+  --accent-rmts-soft: #131e38;
+  --accent-amber-soft: #2b1f0c;
+  --accent-amber-ink: #f5b963;
+
+  --selection-bg: #134e4a;
+  --selection-fg: #e6fffa;
+  --scrollbar-thumb: #2f2f2b;
+  --map-bg: #0f0f0e;
+  --map-dot: #242421;
+  --map-ctrl-bg: rgb(20 20 18 / 0.88);
+  --map-attrib-bg: rgb(17 17 16 / 0.82);
+  --map-popup-bg: #181816;
 }
 
 @layer base {
   html,
   body {
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: var(--bg-canvas);
+    color: var(--fg-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    caret-color: var(--color-brts);
+    caret-color: var(--accent-brts-text);
     text-rendering: optimizeLegibility;
   }
 
   ::selection {
-    background-color: #d6ecea;
-    color: #083936;
+    background-color: var(--selection-bg);
+    color: var(--selection-fg);
   }
 
   button,
@@ -50,7 +113,7 @@
   a:focus-visible,
   input:focus-visible,
   select:focus-visible {
-    outline: 2px solid var(--color-ink);
+    outline: 2px solid var(--fg-ink);
     outline-offset: 2px;
   }
 
@@ -63,10 +126,38 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Smooth theme transition fallback when View Transitions API isn't used */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition:
+    background-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    fill 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    stroke 260ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* View Transitions API circular reveal for theme toggle */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
 /* Whisper-quiet scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #d4d4cf transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -75,7 +166,7 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: #d4d4cf;
+  background-color: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 
@@ -124,18 +215,18 @@
   animation: backdrop-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* MapLibre GL Swiss hairline styling */
+/* MapLibre GL Swiss hairline styling (light & dark aware) */
 .maplibregl-map {
   font-family: var(--font-sans);
-  background: #eeeeec;
+  background: var(--map-bg);
 }
 
 .maplibregl-ctrl-group {
-  border: 1px solid var(--color-line) !important;
+  border: 1px solid var(--border-line) !important;
   border-radius: 8px !important;
-  box-shadow: 0 1px 3px rgb(17 17 16 / 0.06) !important;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08) !important;
   overflow: hidden;
-  background: rgb(255 255 255 / 0.94) !important;
+  background: var(--map-ctrl-bg) !important;
   backdrop-filter: blur(8px);
 }
 
@@ -143,45 +234,55 @@
   width: 30px !important;
   height: 30px !important;
   background-color: transparent !important;
-  border-color: var(--color-line) !important;
+  border-color: var(--border-line) !important;
 }
 
 .maplibregl-ctrl-group button:hover {
-  background-color: var(--color-surface-subtle) !important;
+  background-color: var(--bg-surface-subtle) !important;
+}
+
+.dark .maplibregl-ctrl-icon {
+  filter: invert(1) brightness(0.92);
 }
 
 .maplibregl-ctrl-attrib {
   font-size: 10px !important;
-  background: rgb(255 255 255 / 0.82) !important;
+  background: var(--map-attrib-bg) !important;
   backdrop-filter: blur(6px);
-  border-top: 1px solid var(--color-line);
-  border-left: 1px solid var(--color-line);
+  border-top: 1px solid var(--border-line);
+  border-left: 1px solid var(--border-line);
   border-radius: 6px 0 0 0;
-  color: var(--color-muted) !important;
+  color: var(--fg-muted) !important;
 }
 
 .maplibregl-ctrl-attrib a {
-  color: var(--color-ink-secondary) !important;
+  color: var(--fg-ink-secondary) !important;
+}
+
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(1) brightness(0.85);
 }
 
 .maplibregl-popup-content {
   border-radius: 8px !important;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--border-line);
+  background: var(--map-popup-bg) !important;
   padding: 8px 10px !important;
-  box-shadow: 0 4px 16px -4px rgb(17 17 16 / 0.12) !important;
+  box-shadow: 0 4px 16px -4px rgb(0 0 0 / 0.18) !important;
   font-family: var(--font-sans);
   font-size: 12.5px;
-  color: var(--color-ink);
+  color: var(--fg-ink);
 }
 
 .maplibregl-popup-tip {
-  border-top-color: #ffffff !important;
+  border-top-color: var(--map-popup-bg) !important;
+  border-bottom-color: var(--map-popup-bg) !important;
 }
 
 .maplibregl-popup-close-button {
   font-size: 15px;
   padding: 2px 6px;
-  color: var(--color-muted);
+  color: var(--fg-muted);
 }
 
 .pb-safe {
@@ -190,7 +291,7 @@
 
 /* Subtle architectural dot grid for map loading state */
 .map-loading-grid {
-  background-color: #eeeeec;
-  background-image: radial-gradient(circle, #d6d6d2 1px, transparent 1px);
+  background-color: var(--map-bg);
+  background-image: radial-gradient(circle, var(--map-dot) 1px, transparent 1px);
   background-size: 20px 20px;
 }

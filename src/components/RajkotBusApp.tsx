@@ -10,6 +10,7 @@ import {
   Map as MapIcon,
   MapPin,
   RotateCcw,
+  Star,
   WifiOff,
 } from "lucide-react";
 import { PROJECT } from "@/lib/project";
@@ -26,6 +27,7 @@ import { AboutDialog } from "./AboutDialog";
 import { PlanView } from "./PlanView";
 import { RoutesView } from "./RoutesView";
 import { StopsView } from "./StopsView";
+import { ThemeToggle, type Theme } from "./ThemeToggle";
 import type { MapSelection } from "./TransitMap";
 
 const TransitMap = dynamic(
@@ -34,7 +36,7 @@ const TransitMap = dynamic(
     ssr: false,
     loading: () => (
       <div className="map-loading-grid flex h-full w-full items-center justify-center">
-        <span className="rounded-md border border-line bg-white/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
+        <span className="rounded-md border border-line bg-surface/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
           Loading map…
         </span>
       </div>
@@ -46,13 +48,14 @@ type TabKey = "plan" | "stops" | "routes" | "map";
 
 const FAV_STORAGE_KEY = "rajkot-bus:fav-stops:v1";
 const RECENT_STORAGE_KEY = "rajkot-bus:recent-pairs:v1";
+const THEME_STORAGE_KEY = "rajkot-bus:theme:v1";
 
 function BrandMark() {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className="h-[22px] w-[22px] shrink-0 rounded-[5px]"
+      className="h-[22px] w-[22px] shrink-0 rounded-[5px] dark:ring-1 dark:ring-white/15"
     >
       <rect width="24" height="24" rx="5" fill="#111110" />
       <path
@@ -101,6 +104,75 @@ export function RajkotBusApp() {
   const [nowMin, setNowMin] = useState<number>(() => getIstNowMinutes());
   const [isOffline, setIsOffline] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [theme, setTheme] = useState<Theme>("light");
+
+  // Sync theme state from initial DOM class (set by pre-hydration script)
+  useEffect(() => {
+    const isDark = document.documentElement.classList.contains("dark");
+    setTheme(isDark ? "dark" : "light");
+  }, []);
+
+  const handleToggleTheme = useCallback(
+    (next: Theme, origin?: { x: number; y: number }) => {
+      const apply = () => {
+        document.documentElement.classList.toggle("dark", next === "dark");
+        setTheme(next);
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, next);
+        } catch {
+          // ignore
+        }
+        const meta = document.querySelector<HTMLMetaElement>("meta[name='theme-color']");
+        if (meta) meta.content = next === "dark" ? "#111110" : "#ffffff";
+      };
+
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const docWithVT = document as Document & {
+        startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+      };
+
+      if (docWithVT.startViewTransition && !prefersReduced && origin) {
+        const endRadius = Math.hypot(
+          Math.max(origin.x, window.innerWidth - origin.x),
+          Math.max(origin.y, window.innerHeight - origin.y)
+        );
+        const transition = docWithVT.startViewTransition(apply);
+        transition.ready
+          .then(() => {
+            document.documentElement.animate(
+              {
+                clipPath: [
+                  `circle(0px at ${origin.x}px ${origin.y}px)`,
+                  `circle(${endRadius}px at ${origin.x}px ${origin.y}px)`,
+                ],
+              },
+              {
+                duration: 460,
+                easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+                pseudoElement: "::view-transition-new(root)",
+              }
+            );
+          })
+          .catch(() => {});
+        return;
+      }
+
+      // Smooth CSS color-transition fallback
+      if (!prefersReduced) {
+        document.documentElement.classList.add("theme-transition");
+        apply();
+        window.setTimeout(() => {
+          document.documentElement.classList.remove("theme-transition");
+        }, 300);
+      } else {
+        apply();
+      }
+    },
+    []
+  );
 
   // Shared state so desktop split map always reflects the current view
   const [fromStop, setFromStop] = useState<Stop | null>(null);
@@ -287,7 +359,7 @@ export function RajkotBusApp() {
   return (
     <div className="flex min-h-dvh flex-col bg-canvas lg:h-dvh lg:overflow-hidden">
       {/* Slim architectural header */}
-      <header className="sticky top-0 z-40 h-12 shrink-0 border-b border-line bg-white/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-40 h-12 shrink-0 border-b border-line bg-surface/95 backdrop-blur-sm">
         <div className="flex h-full items-center justify-between gap-4 px-4 sm:px-5">
           <div className="flex items-center gap-6 min-w-0">
             <button
@@ -371,8 +443,8 @@ export function RajkotBusApp() {
             </nav>
           </div>
 
-          {/* Right utility cluster: offline indicator, clock, GitHub, About */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Right utility cluster: offline indicator, clock, theme toggle, GitHub, About */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {isOffline && (
               <span className="inline-flex items-center gap-1 rounded-[5px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
                 <WifiOff className="h-3 w-3" />
@@ -382,17 +454,35 @@ export function RajkotBusApp() {
             <span className="text-[12.5px] font-medium tabular-nums text-ink-secondary pr-1">
               {formatMinutes(nowMin)}
             </span>
-            <span aria-hidden="true" className="h-3.5 w-px bg-line" />
-            <a
-              href={PROJECT.repoUrl}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="View source code on GitHub"
-              title={`GitHub · ${PROJECT.repoLabel}`}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
-            >
-              <Github className="h-[15px] w-[15px]" />
-            </a>
+            <span aria-hidden="true" className="h-3.5 w-px bg-line mx-0.5" />
+            <ThemeToggle theme={theme} onToggle={handleToggleTheme} />
+            <div className="group/gh relative">
+              <a
+                href={PROJECT.repoUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="View source code and give it a star on GitHub"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
+              >
+                <Github className="h-[15px] w-[15px]" />
+              </a>
+              <div
+                role="tooltip"
+                className="pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-52 translate-y-1 rounded-lg border border-line bg-surface px-3 py-2 opacity-0 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.22)] transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/gh:visible group-hover/gh:translate-y-0 group-hover/gh:opacity-100 group-focus-within/gh:visible group-focus-within/gh:translate-y-0 group-focus-within/gh:opacity-100"
+              >
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+                  <Star className="h-3 w-3 fill-amber-400 text-amber-500 shrink-0" />
+                  <span>Star on GitHub</span>
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted">
+                  Finding this useful? Give{" "}
+                  <span className="whitespace-nowrap font-mono text-ink-secondary">
+                    rajkot-bus
+                  </span>{" "}
+                  a star.
+                </p>
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
@@ -411,7 +501,7 @@ export function RajkotBusApp() {
       <div className="flex flex-1 min-h-0">
         {/* Left rail (Plan / Stops / Routes) */}
         <main
-          className={`flex flex-col w-full bg-white lg:border-r lg:border-line lg:overflow-y-auto pb-16 md:pb-0 ${
+          className={`flex flex-col w-full bg-surface lg:border-r lg:border-line lg:overflow-y-auto pb-16 md:pb-0 ${
             tab === "map" ? "lg:w-[400px] xl:w-[432px] lg:shrink-0" : "lg:w-[400px] xl:w-[432px] lg:shrink-0"
           }`}
         >
@@ -484,10 +574,11 @@ export function RajkotBusApp() {
                   <TransitMap
                     dataset={dataset}
                     selection={mapSelection}
+                    theme={theme}
                     onSelectStop={(s) => openStop(s.idx)}
                   />
                   {mapCaption && (
-                    <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[66%] items-center gap-2 rounded-md border border-line bg-white/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(17_17_16/0.06)] backdrop-blur-md">
+                    <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[66%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
                       <span className="truncate">{mapCaption}</span>
                       {mapSelection.kind !== "none" && (
                         <button
@@ -558,9 +649,10 @@ export function RajkotBusApp() {
               <TransitMap
                 dataset={dataset}
                 selection={mapSelection}
+                theme={theme}
                 onSelectStop={(s) => openStop(s.idx)}
               />
-              <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-white/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(17_17_16/0.06)] backdrop-blur-md">
+              <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
                 <span className="truncate">{mapCaption}</span>
                 {mapSelection.kind !== "none" && (
                   <button
@@ -581,7 +673,7 @@ export function RajkotBusApp() {
             </>
           ) : (
             <div className="map-loading-grid flex h-full w-full items-center justify-center">
-              <span className="rounded-md border border-line bg-white/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
+              <span className="rounded-md border border-line bg-surface/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
                 Loading map…
               </span>
             </div>
@@ -592,7 +684,7 @@ export function RajkotBusApp() {
       {/* Mobile bottom tab bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-4 border-t border-line bg-white/95 backdrop-blur-md pb-safe md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-4 border-t border-line bg-surface/95 backdrop-blur-md pb-safe md:hidden"
       >
         {mobileNavItems.map((item) => {
           const active = tab === item.key;

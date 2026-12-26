@@ -8,6 +8,7 @@ import {
   Database,
   Github,
   Globe,
+  Star,
   X,
 } from "lucide-react";
 import { PROJECT } from "@/lib/project";
@@ -79,14 +80,14 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
       />
 
       {/* Panel */}
-      <div className="animate-sheet-in relative z-10 w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-line bg-white shadow-[0_20px_50px_-12px_rgba(17,17,16,0.18)]">
+      <div className="animate-sheet-in relative z-10 w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-line bg-surface shadow-[0_20px_50px_-12px_rgba(0,0,0,0.28)]">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex items-center gap-2.5">
             <svg
               aria-hidden="true"
               viewBox="0 0 24 24"
-              className="h-6 w-6 shrink-0 rounded-[6px]"
+              className="h-6 w-6 shrink-0 rounded-[6px] dark:ring-1 dark:ring-white/15"
             >
               <rect width="24" height="24" rx="6" fill="#111110" />
               <path
@@ -148,11 +149,11 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
                   <button
                     type="button"
                     onClick={handleCopy}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-white px-2.5 text-[11.5px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[11.5px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
                   >
                     {copied ? (
                       <>
-                        <Check className="h-3 w-3 text-brts" />
+                        <Check className="h-3 w-3 text-brts-text" />
                         Copied
                       </>
                     ) : (
@@ -181,20 +182,24 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
             href={PROJECT.repoUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-3 px-5 py-3 transition hover:bg-surface-subtle/70"
+            className="group flex items-center justify-between gap-3 px-5 py-3 transition hover:bg-surface-subtle/70"
           >
             <div className="flex min-w-0 items-center gap-3">
               <Github className="h-4 w-4 shrink-0 text-faint" />
               <div className="min-w-0">
-                <div className="text-[13px] font-medium text-ink">
-                  Source code on GitHub
+                <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+                  <span>Source code on GitHub</span>
+                  <span className="inline-flex items-center gap-0.5 rounded-[4px] bg-amber-soft px-1.5 py-px text-[10.5px] font-medium text-amber-ink">
+                    <Star className="h-2.5 w-2.5 fill-current" />
+                    Star
+                  </span>
                 </div>
                 <div className="truncate font-mono text-[11.5px] text-muted">
-                  {PROJECT.repoLabel}
+                  {PROJECT.repoLabel} · give it a star if useful
                 </div>
               </div>
             </div>
-            <ArrowUpRight className="h-4 w-4 shrink-0 text-faint" />
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-faint transition group-hover:text-ink" />
           </a>
 
           {/* GTFS dataset row */}
