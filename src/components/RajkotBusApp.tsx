@@ -4,15 +4,16 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
-  Bus,
+  Github,
+  Info,
   List,
   Map as MapIcon,
   MapPin,
   RotateCcw,
   WifiOff,
 } from "lucide-react";
+import { PROJECT } from "@/lib/project";
 import {
-  formatFeedDate,
   formatMinutes,
   getIstNowMinutes,
   hydrateDataset,
@@ -21,6 +22,7 @@ import {
   type Stop,
   type TransitDataset,
 } from "@/lib/transit";
+import { AboutDialog } from "./AboutDialog";
 import { PlanView } from "./PlanView";
 import { RoutesView } from "./RoutesView";
 import { StopsView } from "./StopsView";
@@ -31,8 +33,10 @@ const TransitMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-full w-full items-center justify-center bg-[#f1f3f5] text-xs text-muted">
-        Loading vector map…
+      <div className="map-loading-grid flex h-full w-full items-center justify-center">
+        <span className="rounded-md border border-line bg-white/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
+          Loading map…
+        </span>
       </div>
     ),
   }
@@ -43,21 +47,47 @@ type TabKey = "plan" | "stops" | "routes" | "map";
 const FAV_STORAGE_KEY = "rajkot-bus:fav-stops:v1";
 const RECENT_STORAGE_KEY = "rajkot-bus:recent-pairs:v1";
 
+function BrandMark() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-[22px] w-[22px] shrink-0 rounded-[5px]"
+    >
+      <rect width="24" height="24" rx="5" fill="#111110" />
+      <path
+        d="M6.5 15.75C9.5 15.75 9.75 8.25 13.25 8.25H17.5"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <circle cx="6.5" cy="15.75" r="2" fill="#ffffff" />
+      <circle cx="17.5" cy="8.25" r="2" fill="#0d9488" />
+    </svg>
+  );
+}
+
 function SidebarSkeleton() {
   return (
-    <div className="space-y-4 p-5 animate-pulse">
-      <div className="h-5 w-32 rounded bg-surface-subtle" />
-      <div className="space-y-2">
-        <div className="h-11 w-full rounded-xl bg-surface-subtle" />
-        <div className="h-11 w-full rounded-xl bg-surface-subtle" />
+    <div className="space-y-5 p-5 animate-pulse">
+      <div className="space-y-2.5">
+        <div className="h-4 w-24 rounded bg-surface-subtle" />
+        <div className="h-[88px] w-full rounded-lg border border-line bg-surface-subtle/60" />
       </div>
       <div className="flex gap-2">
-        <div className="h-7 w-24 rounded-full bg-surface-subtle" />
-        <div className="h-7 w-28 rounded-full bg-surface-subtle" />
+        <div className="h-5 w-28 rounded bg-surface-subtle" />
+        <div className="h-5 w-28 rounded bg-surface-subtle" />
       </div>
-      <div className="pt-4 space-y-3 border-t border-line">
-        {[1, 2, 3].map((i) => (
-          <div key={i} className="h-16 w-full rounded-xl bg-surface-subtle/80" />
+      <div className="pt-3 space-y-0 border-t border-line">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between border-b border-line py-3.5"
+          >
+            <div className="h-3.5 w-36 rounded bg-surface-subtle" />
+            <div className="h-3.5 w-10 rounded bg-surface-subtle" />
+          </div>
         ))}
       </div>
     </div>
@@ -70,6 +100,7 @@ export function RajkotBusApp() {
   const [tab, setTab] = useState<TabKey>("plan");
   const [nowMin, setNowMin] = useState<number>(() => getIstNowMinutes());
   const [isOffline, setIsOffline] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   // Shared state so desktop split map always reflects the current view
   const [fromStop, setFromStop] = useState<Stop | null>(null);
@@ -120,19 +151,22 @@ export function RajkotBusApp() {
     };
   }, []);
 
-  // Subtle keyboard shortcut: press "/" to focus active search input
+  // Keyboard shortcut: "/" focuses the active search input
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (aboutOpen) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
         e.preventDefault();
-        const input = document.querySelector<HTMLInputElement>("main input[type='search'], main input[type='text']");
+        const input = document.querySelector<HTMLInputElement>(
+          "main input[type='search'], main input[type='text']"
+        );
         input?.focus();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [aboutOpen]);
 
   const toggleFavorite = useCallback((stopIdx: number) => {
     setFavorites((prev) => {
@@ -236,107 +270,174 @@ export function RajkotBusApp() {
     if (mapSelection.kind === "stop") {
       return dataset.stops[mapSelection.stopIdx]?.name ?? "";
     }
-    return `${dataset.meta.stopCount} stops across Rajkot`;
+    return `${dataset.meta.stopCount.toLocaleString()} stops · ${dataset.meta.routeCount.toLocaleString()} routes`;
   }, [dataset, mapSelection]);
 
-  const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
-    { key: "plan", label: "Plan", icon: <ArrowLeftRight className="h-4 w-4" /> },
-    { key: "stops", label: "Stops", icon: <MapPin className="h-4 w-4" /> },
-    { key: "routes", label: "Routes", icon: <List className="h-4 w-4" /> },
-    { key: "map", label: "Map", icon: <MapIcon className="h-4 w-4" /> },
+  const primaryTabs: Array<{ key: Exclude<TabKey, "map">; label: string; icon: React.ReactNode }> = [
+    { key: "plan", label: "Plan", icon: <ArrowLeftRight className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
+    { key: "stops", label: "Stops", icon: <MapPin className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
+    { key: "routes", label: "Routes", icon: <List className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
+  ];
+
+  const mobileNavItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
+    ...primaryTabs,
+    { key: "map", label: "Map", icon: <MapIcon className="h-[18px] w-[18px]" strokeWidth={1.75} /> },
   ];
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas lg:h-dvh lg:overflow-hidden">
-      {/* Slim minimalist header */}
-      <header className="sticky top-0 z-40 h-14 shrink-0 border-b border-line bg-white/95 backdrop-blur-sm">
+      {/* Slim architectural header */}
+      <header className="sticky top-0 z-40 h-12 shrink-0 border-b border-line bg-white/95 backdrop-blur-sm">
         <div className="flex h-full items-center justify-between gap-4 px-4 sm:px-5">
-          <button
-            type="button"
-            onClick={() => {
-              setTab("plan");
-              setExplicitMapSelection(null);
-            }}
-            className="flex items-center gap-2 text-left"
-          >
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brts text-white">
-              <Bus className="h-4 w-4" />
-            </span>
-            <h1 className="text-[15px] font-bold tracking-tight text-ink">
-              Rajkot Bus
-            </h1>
-          </button>
+          <div className="flex items-center gap-6 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setTab("plan");
+                setExplicitMapSelection(null);
+              }}
+              className="flex items-center gap-2 text-left shrink-0"
+            >
+              <BrandMark />
+              <span className="text-[14px] font-semibold tracking-[-0.025em] text-ink">
+                {PROJECT.name}
+              </span>
+            </button>
 
-          {/* Desktop segmented tabs */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-0.5 rounded-lg bg-surface-subtle p-1"
-          >
-            {navItems.map((item) => {
-              const active = tab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    setTab(item.key);
-                    if (item.key !== "map") setExplicitMapSelection(null);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition duration-150 ${
-                    active
-                      ? "bg-white text-ink shadow-xs"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
+            {/* Desktop inline tabs (Plan / Stops / Routes — map is always visible on right) */}
+            <nav
+              aria-label="Primary navigation"
+              className="hidden lg:flex h-12 items-center gap-5"
+            >
+              {primaryTabs.map((item) => {
+                const active = tab === item.key || (tab === "map" && item.key === "plan");
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.key);
+                      setExplicitMapSelection(null);
+                    }}
+                    className={`relative flex h-full items-center text-[13px] transition ${
+                      active
+                        ? "font-medium text-ink"
+                        : "font-normal text-muted hover:text-ink"
+                    }`}
+                  >
+                    {item.label}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-[-1px] left-0 right-0 h-[1.5px] bg-ink"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-          {/* Minimal status clock */}
-          <div className="flex items-center gap-2 text-xs tabular-nums">
+            {/* Tablet nav includes Map since split view starts at lg */}
+            <nav
+              aria-label="Tablet navigation"
+              className="hidden md:flex lg:hidden h-12 items-center gap-5"
+            >
+              {mobileNavItems.map((item) => {
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.key);
+                      if (item.key !== "map") setExplicitMapSelection(null);
+                    }}
+                    className={`relative flex h-full items-center text-[13px] transition ${
+                      active
+                        ? "font-medium text-ink"
+                        : "font-normal text-muted hover:text-ink"
+                    }`}
+                  >
+                    {item.label}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-[-1px] left-0 right-0 h-[1.5px] bg-ink"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Right utility cluster: offline indicator, clock, GitHub, About */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isOffline && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-soft px-2 py-0.5 font-medium text-amber-ink">
+              <span className="inline-flex items-center gap-1 rounded-[5px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
                 <WifiOff className="h-3 w-3" />
                 Offline
               </span>
             )}
-            <span className="hidden sm:inline text-faint">Static schedules</span>
-            <span className="font-semibold text-ink">{formatMinutes(nowMin)}</span>
+            <span className="text-[12.5px] font-medium tabular-nums text-ink-secondary pr-1">
+              {formatMinutes(nowMin)}
+            </span>
+            <span aria-hidden="true" className="h-3.5 w-px bg-line" />
+            <a
+              href={PROJECT.repoUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="View source code on GitHub"
+              title={`GitHub · ${PROJECT.repoLabel}`}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
+            >
+              <Github className="h-[15px] w-[15px]" />
+            </a>
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              aria-label="About Rajkot Bus and project links"
+              title="About & project links"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-muted transition hover:bg-surface-subtle hover:text-ink"
+            >
+              <Info className="h-[14px] w-[14px]" />
+              <span className="hidden sm:inline">About</span>
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Main workspace: split screen on PC, focused single view on mobile */}
+      {/* Main workspace: architectural split screen on desktop, focused single view on mobile */}
       <div className="flex flex-1 min-h-0">
         {/* Left rail (Plan / Stops / Routes) */}
         <main
-          className={`flex flex-col w-full bg-white lg:border-r lg:border-line lg:overflow-y-auto pb-20 md:pb-0 ${
-            tab === "map" ? "lg:hidden" : "lg:w-[420px] xl:w-[450px] lg:shrink-0"
+          className={`flex flex-col w-full bg-white lg:border-r lg:border-line lg:overflow-y-auto pb-16 md:pb-0 ${
+            tab === "map" ? "lg:w-[400px] xl:w-[432px] lg:shrink-0" : "lg:w-[400px] xl:w-[432px] lg:shrink-0"
           }`}
         >
           {error ? (
-            <div className="p-6 text-center text-sm text-red-700">{error}</div>
+            <div className="p-6 text-center text-[13px] text-red-700">{error}</div>
           ) : !dataset ? (
             <SidebarSkeleton />
           ) : (
             <div className="flex-1">
-              {tab === "plan" && (
-                <PlanView
-                  dataset={dataset}
-                  nowMin={nowMin}
-                  fromStop={fromStop}
-                  toStop={toStop}
-                  selectedItineraryId={selectedItinerary?.id ?? null}
-                  onFromChange={setFromStop}
-                  onToChange={setToStop}
-                  onSelectItinerary={setSelectedItinerary}
-                  onOpenItineraryOnMap={openItineraryOnMap}
-                  onOpenStop={openStop}
-                  recentPairs={recentPairs}
-                  onRecordPair={recordPair}
-                />
+              {(tab === "plan" || tab === "map") && (
+                <div className={tab === "map" ? "hidden lg:block" : "block"}>
+                  <PlanView
+                    dataset={dataset}
+                    nowMin={nowMin}
+                    fromStop={fromStop}
+                    toStop={toStop}
+                    selectedItineraryId={selectedItinerary?.id ?? null}
+                    onFromChange={setFromStop}
+                    onToChange={setToStop}
+                    onSelectItinerary={setSelectedItinerary}
+                    onOpenItineraryOnMap={openItineraryOnMap}
+                    onOpenStop={openStop}
+                    recentPairs={recentPairs}
+                    onRecordPair={recordPair}
+                  />
+                </div>
               )}
 
               {tab === "stops" && (
@@ -377,16 +478,16 @@ export function RajkotBusApp() {
                 />
               )}
 
-              {/* Full-bleed map tab on mobile */}
+              {/* Full-bleed map tab on mobile & tablet */}
               {tab === "map" && (
-                <div className="relative h-[calc(100dvh-3.5rem-4rem)] w-full lg:hidden">
+                <div className="relative h-[calc(100dvh-3rem-3.5rem)] md:h-[calc(100dvh-3rem)] w-full lg:hidden">
                   <TransitMap
                     dataset={dataset}
                     selection={mapSelection}
                     onSelectStop={(s) => openStop(s.idx)}
                   />
                   {mapCaption && (
-                    <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[68%] items-center gap-2 rounded-full border border-line bg-white/95 px-3 py-1.5 text-xs font-medium text-ink shadow-xs backdrop-blur-sm">
+                    <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[66%] items-center gap-2 rounded-md border border-line bg-white/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(17_17_16/0.06)] backdrop-blur-md">
                       <span className="truncate">{mapCaption}</span>
                       {mapSelection.kind !== "none" && (
                         <button
@@ -405,30 +506,53 @@ export function RajkotBusApp() {
             </div>
           )}
 
-          {/* Quiet attribution footer inside the rail on desktop */}
-          {dataset && tab !== "map" && (
-            <footer className="mt-auto border-t border-line bg-canvas px-4 py-3 text-[11px] text-faint sm:px-5">
-              <span>
-                Static GTFS ({formatFeedDate(dataset.meta.feedStart)}) · No live GPS ·{" "}
-                <a
-                  href="https://github.com/croyla/rrl-gtfs"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-muted hover:text-ink underline"
-                >
-                  rrl-gtfs
-                </a>
-              </span>
+          {/* Quiet attribution & project links footer */}
+          {dataset && (
+            <footer
+              className={`mt-auto border-t border-line bg-canvas px-4 py-2.5 text-[11.5px] text-muted sm:px-5 ${
+                tab === "map" ? "hidden lg:block" : "block"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span>Scheduled times · no live GPS</span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAboutOpen(true)}
+                    className="font-medium text-ink-secondary transition hover:text-ink hover:underline"
+                  >
+                    About
+                  </button>
+                  <span aria-hidden="true" className="text-line-strong">
+                    ·
+                  </span>
+                  <a
+                    href={PROJECT.repoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-ink-secondary transition hover:text-ink hover:underline"
+                  >
+                    GitHub
+                  </a>
+                  <span aria-hidden="true" className="text-line-strong">
+                    ·
+                  </span>
+                  <a
+                    href={PROJECT.dataSourceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="transition hover:text-ink hover:underline"
+                  >
+                    rrl-gtfs
+                  </a>
+                </div>
+              </div>
             </footer>
           )}
         </main>
 
-        {/* Right persistent vector map on desktop (and full view when tab === "map") */}
-        <section
-          className={`relative hidden lg:block lg:flex-1 min-w-0 ${
-            tab === "map" ? "lg:h-full" : ""
-          }`}
-        >
+        {/* Right persistent vector map on desktop */}
+        <section className="relative hidden lg:block lg:flex-1 min-w-0">
           {dataset ? (
             <>
               <TransitMap
@@ -436,7 +560,7 @@ export function RajkotBusApp() {
                 selection={mapSelection}
                 onSelectStop={(s) => openStop(s.idx)}
               />
-              <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-2 rounded-full border border-line bg-white/95 px-3 py-1.5 text-xs font-medium text-ink shadow-xs backdrop-blur-sm max-w-[65%]">
+              <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-white/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(17_17_16/0.06)] backdrop-blur-md">
                 <span className="truncate">{mapCaption}</span>
                 {mapSelection.kind !== "none" && (
                   <button
@@ -456,8 +580,10 @@ export function RajkotBusApp() {
               </div>
             </>
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[#f1f3f5] text-xs text-muted">
-              Loading map…
+            <div className="map-loading-grid flex h-full w-full items-center justify-center">
+              <span className="rounded-md border border-line bg-white/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
+                Loading map…
+              </span>
             </div>
           )}
         </section>
@@ -466,9 +592,9 @@ export function RajkotBusApp() {
       {/* Mobile bottom tab bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-line bg-white/95 backdrop-blur-md pb-safe md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-4 border-t border-line bg-white/95 backdrop-blur-md pb-safe md:hidden"
       >
-        {navItems.map((item) => {
+        {mobileNavItems.map((item) => {
           const active = tab === item.key;
           return (
             <button
@@ -478,22 +604,29 @@ export function RajkotBusApp() {
                 setTab(item.key);
                 if (item.key !== "map") setExplicitMapSelection(null);
               }}
-              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition ${
-                active ? "text-brts" : "text-faint"
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] transition ${
+                active ? "font-semibold text-ink" : "font-normal text-faint"
               }`}
             >
-              <span
-                className={`flex h-7 w-11 items-center justify-center rounded-full transition ${
-                  active ? "bg-brts-soft text-brts" : ""
-                }`}
-              >
-                {item.icon}
-              </span>
-              {item.label}
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-[-1px] h-[1.5px] w-8 bg-ink"
+                />
+              )}
+              {item.icon}
+              <span>{item.label}</span>
             </button>
           );
         })}
       </nav>
+
+      {/* About & project links dialog */}
+      <AboutDialog
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        meta={dataset?.meta ?? null}
+      />
     </div>
   );
 }

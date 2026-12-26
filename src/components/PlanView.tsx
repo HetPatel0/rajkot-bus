@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
-  ArrowLeftRight,
+  ArrowDownUp,
   ArrowRight,
   ChevronRight,
   Clock,
@@ -97,14 +97,15 @@ export function PlanView({
 
   return (
     <div className="flex flex-col">
-      {/* Form section */}
+      {/* Unified journey composer */}
       <section className="px-4 pt-5 pb-4 sm:px-5 border-b border-line bg-white">
-        <div className="mb-4 flex items-baseline justify-between gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-ink">
-            Plan a trip
-          </h2>
-          <div className="flex items-center gap-1.5 text-xs text-muted">
-            <Clock className="h-3.5 w-3.5 text-faint" />
+        <div className="mb-3.5 flex items-center justify-between gap-3">
+          <h1 className="text-[16px] font-semibold tracking-[-0.025em] text-ink">
+            Plan
+          </h1>
+
+          <div className="flex items-center gap-1.5 text-[12px] text-muted">
+            <Clock className="h-3.5 w-3.5 text-faint" strokeWidth={1.75} />
             <label htmlFor="time-mode" className="sr-only">
               Departure time
             </label>
@@ -112,10 +113,10 @@ export function PlanView({
               id="time-mode"
               value={timeMode}
               onChange={(e) => setTimeMode(e.target.value as "now" | "custom")}
-              className="bg-transparent font-medium text-ink focus:outline-none cursor-pointer"
+              className="rounded-md bg-transparent py-0.5 font-medium text-ink-secondary tabular-nums transition hover:text-ink focus:outline-none cursor-pointer"
             >
-              <option value="now">Now · {formatMinutes(nowMin)}</option>
-              <option value="custom">Set time</option>
+              <option value="now">Leave now</option>
+              <option value="custom">Depart at</option>
             </select>
             {timeMode === "custom" && (
               <input
@@ -123,136 +124,164 @@ export function PlanView({
                 value={customTime}
                 onChange={(e) => setCustomTime(e.target.value)}
                 aria-label="Custom departure time"
-                className="rounded-md border border-line bg-surface-subtle px-1.5 py-0.5 text-xs font-medium tabular-nums text-ink focus:border-line-strong focus:outline-none"
+                className="rounded-md border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
               />
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-[1fr_auto] items-center gap-2">
-          <div className="flex flex-col gap-2 min-w-0">
-            <StopAutocomplete
-              id="from-stop"
-              ariaLabel="Origin stop"
-              placeholder="From stop"
-              dataset={dataset}
-              value={fromStop}
-              inputRef={fromInputRef}
-              onSelect={(s) => {
-                onFromChange(s);
-                if (s && toStop) onRecordPair(s.name, toStop.name);
-                onSelectItinerary(null);
-              }}
-              dotColor="teal"
-            />
+        {/* Single connected origin–destination vessel (Swiss timetable style) */}
+        <div className="relative rounded-lg border border-line bg-white transition focus-within:border-ink">
+          {/* Hairline vertical track connecting origin & destination dots */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[17px] top-[26px] bottom-[26px] w-px bg-line-strong"
+          />
 
-            <StopAutocomplete
-              id="to-stop"
-              ariaLabel="Destination stop"
-              placeholder="To stop"
-              dataset={dataset}
-              value={toStop}
-              onSelect={(s) => {
-                onToChange(s);
-                if (fromStop && s) onRecordPair(fromStop.name, s.name);
-                onSelectItinerary(null);
-              }}
-              dotColor="blue"
-            />
-          </div>
+          <StopAutocomplete
+            id="from-stop"
+            ariaLabel="Origin stop"
+            placeholder="Origin stop"
+            dataset={dataset}
+            value={fromStop}
+            inputRef={fromInputRef}
+            dotVariant="origin"
+            showShortcutHint
+            borderless
+            onSelect={(s) => {
+              onFromChange(s);
+              if (s && toStop) onRecordPair(s.name, toStop.name);
+              onSelectItinerary(null);
+            }}
+          />
 
-          <button
-            type="button"
-            onClick={handleSwap}
-            title="Swap origin and destination"
-            aria-label="Swap origin and destination"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface-subtle/60 text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
-          >
-            <ArrowLeftRight className="h-4 w-4 rotate-90" />
-          </button>
-        </div>
-
-        {/* Recent searches (if any) */}
-        {recentPairs.length > 0 && !fromStop && !toStop && (
-          <div className="mt-4 space-y-1">
-            <p className="text-[11px] font-medium text-faint">Recent</p>
-            {recentPairs.map((pair) => (
-              <button
-                key={`${pair.from}-${pair.to}`}
-                type="button"
-                onClick={() => applyPair(pair.from, pair.to)}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-ink transition hover:bg-surface-subtle"
-              >
-                <RotateCcw className="h-3 w-3 shrink-0 text-faint" />
-                <span className="truncate">
-                  {pair.from} <span className="text-faint">→</span> {pair.to}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Quick popular routes */}
-        <div className="mt-4 flex flex-wrap gap-1.5">
-          {POPULAR_PAIRS.map((pair) => (
+          {/* Hairline divider with centered swap button */}
+          <div className="relative flex items-center pl-8">
+            <div className="h-px flex-1 bg-line" />
             <button
-              key={pair.label}
               type="button"
-              onClick={() => applyPair(pair.from, pair.to)}
-              className="rounded-full border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+              onClick={handleSwap}
+              title="Swap origin and destination"
+              aria-label="Swap origin and destination"
+              className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-md border border-line bg-white text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
             >
-              {pair.label}
+              <ArrowDownUp className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
-          ))}
+          </div>
+
+          <StopAutocomplete
+            id="to-stop"
+            ariaLabel="Destination stop"
+            placeholder="Destination stop"
+            dataset={dataset}
+            value={toStop}
+            dotVariant="destination"
+            borderless
+            onSelect={(s) => {
+              onToChange(s);
+              if (fromStop && s) onRecordPair(fromStop.name, s.name);
+              onSelectItinerary(null);
+            }}
+          />
         </div>
       </section>
 
-      {/* Results list */}
+      {/* Main body: either discovery lists or computed itineraries */}
       <section className="flex-1 bg-white">
         {!fromStop || !toStop ? (
           <div>
-            <div className="border-b border-line bg-canvas px-4 py-2.5 sm:px-5">
-              <span className="text-xs font-medium text-muted">
-                Busiest hubs · tap for departures
-              </span>
+            {/* Recent searches */}
+            {recentPairs.length > 0 && (
+              <div className="border-b border-line">
+                <div className="px-4 pt-4 pb-1.5 sm:px-5">
+                  <h2 className="text-[11.5px] font-medium text-faint">Recent</h2>
+                </div>
+                <div className="divide-y divide-line/60">
+                  {recentPairs.map((pair) => (
+                    <button
+                      key={`${pair.from}-${pair.to}`}
+                      type="button"
+                      onClick={() => applyPair(pair.from, pair.to)}
+                      className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13px] text-ink-secondary transition hover:bg-surface-subtle hover:text-ink sm:px-5"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 shrink-0 text-faint" />
+                      <span className="truncate font-medium">
+                        {pair.from}
+                        <span className="mx-1.5 text-faint">→</span>
+                        {pair.to}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Common routes */}
+            <div className="border-b border-line">
+              <div className="px-4 pt-4 pb-1.5 sm:px-5">
+                <h2 className="text-[11.5px] font-medium text-faint">Common trips</h2>
+              </div>
+              <div className="divide-y divide-line/60">
+                {POPULAR_PAIRS.map((pair) => (
+                  <button
+                    key={pair.label}
+                    type="button"
+                    onClick={() => applyPair(pair.from, pair.to)}
+                    className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
+                  >
+                    <span className="truncate text-[13px] font-medium text-ink">
+                      {pair.label}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="divide-y divide-line">
-              {dataset.popularStops.slice(0, 6).map((hub) => (
-                <button
-                  key={hub.idx}
-                  type="button"
-                  onClick={() => onOpenStop(hub.idx)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-subtle/60 sm:px-5"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-ink">
+
+            {/* Busiest hubs */}
+            <div>
+              <div className="flex items-center justify-between px-4 pt-5 pb-1.5 sm:px-5">
+                <h2 className="text-[11.5px] font-medium text-faint">Busiest stops</h2>
+                <span className="text-[11px] text-faint">buses / day</span>
+              </div>
+              <div className="divide-y divide-line/70">
+                {dataset.popularStops.slice(0, 6).map((hub) => (
+                  <button
+                    key={hub.idx}
+                    type="button"
+                    onClick={() => onOpenStop(hub.idx)}
+                    className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
+                  >
+                    <span className="truncate text-[13.5px] font-medium text-ink">
                       {hub.name}
-                    </div>
-                    <div className="mt-0.5 text-xs tabular-nums text-faint">
-                      {hub.trips} scheduled buses/day
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-faint" />
-                </button>
-              ))}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-muted">
+                      {hub.trips.toLocaleString()}
+                      <ChevronRight className="h-3.5 w-3.5 text-faint transition group-hover:text-ink" />
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : itineraries.length === 0 ? (
           <div className="px-5 py-12 text-center">
-            <p className="text-sm font-medium text-ink">No direct or 1-transfer bus found</p>
-            <p className="mt-1 text-xs text-muted">
+            <p className="text-[13.5px] font-medium text-ink">
+              No direct or 1-transfer route found
+            </p>
+            <p className="mt-1 text-[12.5px] text-muted">
               Try a major hub nearby such as Trikon Baug or Madhapar Chowk.
             </p>
           </div>
         ) : (
           <div>
-            <div className="flex items-center justify-between px-4 py-2.5 sm:px-5 border-b border-line bg-canvas">
-              <span className="text-xs font-medium text-muted tabular-nums">
+            <div className="flex items-center justify-between border-b border-line bg-canvas px-4 py-2 sm:px-5">
+              <span className="text-[11.5px] font-medium text-muted tabular-nums">
                 {itineraries.length} option{itineraries.length === 1 ? "" : "s"}
               </span>
               {itineraries[0]?.nextDay && (
-                <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[11px] font-medium text-amber-ink">
-                  Tomorrow&apos;s first buses
+                <span className="rounded-[4px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
+                  Next day
                 </span>
               )}
             </div>
@@ -261,16 +290,18 @@ export function PlanView({
               {itineraries.map((it) => {
                 const isSelected = activeItinerary?.id === it.id;
                 return (
-                  <article
+                  <div
                     key={it.id}
-                    onClick={() => onSelectItinerary(it)}
-                    className={`cursor-pointer px-4 py-4 transition sm:px-5 ${
-                      isSelected
-                        ? "bg-brts-soft/45"
-                        : "hover:bg-surface-subtle/60"
+                    className={`transition ${
+                      isSelected ? "bg-surface-subtle/65" : "hover:bg-surface-subtle/40"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      aria-expanded={isSelected}
+                      onClick={() => onSelectItinerary(it)}
+                      className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left sm:px-5"
+                    >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {it.legs.map((leg, i) => (
@@ -282,16 +313,16 @@ export function PlanView({
                           {it.kind === "transfer" && (
                             <span className="ml-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-ink">
                               <Repeat className="h-3 w-3" />
-                              {it.transferWaitMin}m transfer
+                              {it.transferWaitMin}m wait
                             </span>
                           )}
                         </div>
 
-                        <div className="mt-2 text-sm font-medium tabular-nums text-ink">
+                        <div className="mt-2 font-mono text-[13px] font-medium tabular-nums text-ink">
                           {formatMinutes(it.depMin)}
-                          <span className="mx-1.5 text-faint">→</span>
+                          <span className="mx-1.5 font-sans text-faint">→</span>
                           {formatMinutes(it.arrMin)}
-                          <span className="ml-2 text-xs font-normal text-muted">
+                          <span className="ml-2 font-sans text-[12px] font-normal text-muted">
                             {it.durationMin} min
                           </span>
                         </div>
@@ -299,71 +330,72 @@ export function PlanView({
 
                       <div className="shrink-0 text-right tabular-nums">
                         <div
-                          className={`text-base font-bold leading-tight ${
-                            it.nextDay ? "text-amber-ink" : isSelected ? "text-brts" : "text-ink"
+                          className={`text-[14.5px] font-semibold leading-tight tracking-[-0.01em] ${
+                            it.nextDay
+                              ? "text-amber-ink"
+                              : isSelected
+                              ? "text-brts"
+                              : "text-ink"
                           }`}
                         >
-                          {it.nextDay ? "Next day" : formatCountdown(it.waitMin)}
+                          {it.nextDay ? "Tomorrow" : formatCountdown(it.waitMin)}
                         </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenItineraryOnMap(it);
-                          }}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-brts lg:hidden"
-                        >
-                          <MapIcon className="h-3 w-3" />
-                          Map
-                        </button>
                       </div>
-                    </div>
+                    </button>
 
                     {/* Expanded minimal legs only for selected itinerary */}
                     {isSelected && (
-                      <div className="mt-3 space-y-2 border-t border-line/70 pt-3">
-                        {it.legs.map((leg, i) => {
-                          const sFrom = dataset.stops[leg.fromStopIdx];
-                          const sTo = dataset.stops[leg.toStopIdx];
-                          return (
-                            <div key={i} className="flex items-start justify-between gap-2 text-xs">
-                              <div className="min-w-0">
-                                <span className="font-medium text-ink">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onOpenStop(sFrom.idx);
-                                    }}
-                                    className="hover:underline"
-                                  >
-                                    {sFrom.name}
-                                  </button>
-                                  <span className="mx-1 text-faint">→</span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onOpenStop(sTo.idx);
-                                    }}
-                                    className="hover:underline"
-                                  >
-                                    {sTo.name}
-                                  </button>
-                                </span>
-                                <div className="mt-0.5 text-muted">
-                                  {leg.stopsCount} stops · Towards {leg.headsign}
+                      <div className="border-t border-line/70 px-4 py-3 sm:px-5">
+                        <div className="space-y-2.5">
+                          {it.legs.map((leg, i) => {
+                            const sFrom = dataset.stops[leg.fromStopIdx];
+                            const sTo = dataset.stops[leg.toStopIdx];
+                            return (
+                              <div
+                                key={i}
+                                className="flex items-start justify-between gap-3 text-[12.5px]"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-medium text-ink">
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenStop(sFrom.idx)}
+                                      className="hover:underline"
+                                    >
+                                      {sFrom.name}
+                                    </button>
+                                    <span className="mx-1 text-faint">→</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenStop(sTo.idx)}
+                                      className="hover:underline"
+                                    >
+                                      {sTo.name}
+                                    </button>
+                                  </div>
+                                  <div className="mt-0.5 text-[11.5px] text-muted">
+                                    {leg.stopsCount} stops · {leg.headsign}
+                                  </div>
                                 </div>
+                                <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
+                                  {formatMinutes(leg.depMin)}
+                                </span>
                               </div>
-                              <span className="shrink-0 tabular-nums text-muted">
-                                {formatMinutes(leg.depMin)}
-                              </span>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenItineraryOnMap(it)}
+                          className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-2.5 py-1 text-[11.5px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas lg:hidden"
+                        >
+                          <MapIcon className="h-3 w-3 text-brts" />
+                          View route on map
+                        </button>
                       </div>
                     )}
-                  </article>
+                  </div>
                 );
               })}
             </div>

@@ -1,4 +1,4 @@
-const CACHE = "rajkot-bus-next-v1";
+const CACHE = "rajkot-bus-next-v2";
 const STATIC_ASSETS = ["/transit-data.json", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

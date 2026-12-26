@@ -82,45 +82,45 @@ export function RoutesView({
   // Route detail view
   if (activeRoute && activePattern) {
     return (
-      <div className="flex flex-col bg-white min-h-full">
+      <div className="flex min-h-full flex-col bg-white">
         <div className="border-b border-line px-4 py-4 sm:px-5">
           <div className="mb-3 flex items-center justify-between">
             <button
               type="button"
               onClick={() => onSelectRoute(null, 0)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-ink"
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-muted transition hover:text-ink"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              All routes
+              Routes
             </button>
             <button
               type="button"
               onClick={() => onOpenRouteOnMap(activeRoute, activePattern.d)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs font-medium text-ink transition hover:bg-surface-subtle lg:hidden"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-white px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
             >
-              <MapIcon className="h-3 w-3" />
+              <MapIcon className="h-3 w-3 text-brts" />
               Map
             </button>
           </div>
 
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-2.5">
             <RouteBadge short={activeRoute.short} type={activeRoute.type} size="lg" />
             <div className="min-w-0">
-              <h2 className="text-base font-semibold leading-snug text-ink">
+              <h1 className="text-[15.5px] font-semibold leading-snug tracking-[-0.02em] text-ink">
                 {activeRoute.long}
-              </h2>
-              <p className="mt-1 text-xs tabular-nums text-muted">
-                {activeRoute.trips} trips/day
-                {headway ? ` · ~${headway} min freq` : ""}
+              </h1>
+              <p className="mt-1 font-mono text-[11.5px] tabular-nums text-muted">
+                {activeRoute.trips} trips
+                {headway ? ` · ~${headway}m headway` : ""}
                 {activeRoute.first !== null && activeRoute.last !== null
-                  ? ` · ${formatMinutes(activeRoute.first)} – ${formatMinutes(activeRoute.last)}`
+                  ? ` · ${formatMinutes(activeRoute.first)}–${formatMinutes(activeRoute.last)}`
                   : ""}
               </p>
             </div>
           </div>
 
           {availableDirs.length > 1 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
+            <div className="mt-3.5 flex flex-wrap gap-1.5">
               {availableDirs.map((dir) => {
                 const pat = getMainPattern(dataset, activeRoute, dir);
                 const isDir = activePattern.d === dir;
@@ -129,10 +129,10 @@ export function RoutesView({
                     key={dir}
                     type="button"
                     onClick={() => onSelectRoute(activeRoute.idx, dir)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    className={`rounded-md border px-2.5 py-1 text-[12px] font-medium transition ${
                       isDir
-                        ? "bg-ink text-white"
-                        : "bg-surface-subtle text-muted hover:text-ink"
+                        ? "border-ink bg-ink text-white"
+                        : "border-line bg-white text-muted hover:border-line-strong hover:text-ink"
                     }`}
                   >
                     To {pat?.h || `Direction ${dir}`}
@@ -143,15 +143,17 @@ export function RoutesView({
           )}
 
           {nextDepartures && nextDepartures.list.length > 0 && (
-            <div className="mt-4">
+            <div className="mt-4 border-t border-line/70 pt-3">
               <div className="mb-1.5 text-[11px] font-medium text-faint">
-                {nextDepartures.nextDay ? "Tomorrow's first trips" : "Next departures from terminus"}
+                {nextDepartures.nextDay
+                  ? "Tomorrow's first trips"
+                  : "Next departures from terminus"}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {nextDepartures.list.map((t, i) => (
                   <span
                     key={`${t}-${i}`}
-                    className="rounded-md bg-surface-subtle px-2 py-0.5 text-xs font-semibold tabular-nums text-ink"
+                    className="rounded-[4px] border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink"
                   >
                     {formatMinutes(t)}
                   </span>
@@ -162,39 +164,40 @@ export function RoutesView({
         </div>
 
         <div className="px-4 py-4 sm:px-5">
-          <div className="mb-3 flex items-center justify-between text-xs text-muted tabular-nums">
+          <div className="mb-3 flex items-center justify-between font-mono text-[11.5px] tabular-nums text-muted">
             <span>{activePattern.s.length} stops</span>
-            <span>~{activePattern.o[activePattern.o.length - 1]} min end-to-end</span>
+            <span>~{activePattern.o[activePattern.o.length - 1]} min total</span>
           </div>
 
-          <ol className="relative ml-2 border-l border-line-strong pl-5 space-y-0">
+          <ol className="relative ml-1.5 border-l border-line-strong pl-5">
             {activePattern.s.map((sIdx, i) => {
               const s = dataset.stops[sIdx];
               const isFirst = i === 0;
               const isLast = i === activePattern.s.length - 1;
               const dotClass = isFirst
-                ? "bg-brts border-white ring-2 ring-brts/25"
+                ? "bg-brts border-white ring-1 ring-brts"
                 : isLast
-                ? "bg-ink border-white ring-2 ring-ink/15"
+                ? "bg-ink border-white ring-1 ring-ink"
                 : activeRoute.type === "BRTS"
                 ? "bg-white border-brts"
                 : "bg-white border-rmts";
               return (
-                <li key={`${sIdx}-${i}`} className="relative pb-3 last:pb-0">
+                <li key={`${sIdx}-${i}`} className="relative pb-2.5 last:pb-0">
                   <span
-                    className={`absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full border-2 ${dotClass}`}
+                    aria-hidden="true"
+                    className={`absolute -left-[25px] top-[5px] h-[9px] w-[9px] rounded-full border-[1.75px] ${dotClass}`}
                   />
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => onOpenStop(sIdx)}
-                      className={`text-left text-sm transition hover:text-brts hover:underline ${
-                        isFirst || isLast ? "font-semibold text-ink" : "text-ink/85"
+                      className={`text-left text-[13px] transition hover:text-brts hover:underline ${
+                        isFirst || isLast ? "font-semibold text-ink" : "text-ink-secondary"
                       }`}
                     >
                       {s.name}
                     </button>
-                    <span className="shrink-0 text-[11px] tabular-nums text-faint">
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">
                       +{activePattern.o[i]}m
                     </span>
                   </div>
@@ -210,68 +213,89 @@ export function RoutesView({
   // Routes list view
   return (
     <div className="flex flex-col">
-      <div className="border-b border-line bg-white px-4 pt-5 pb-4 sm:px-5">
-        <h2 className="mb-3 text-lg font-semibold tracking-tight text-ink">Routes</h2>
+      <div className="border-b border-line bg-white px-4 pt-5 pb-0 sm:px-5">
+        <h1 className="mb-3.5 text-[16px] font-semibold tracking-[-0.025em] text-ink">
+          Routes
+        </h1>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Route number or stop (e.g. B1, R83, Gondal)"
+            placeholder="Route or stop (e.g. B1, R83, Gondal)"
             aria-label="Search routes"
-            className="h-11 w-full rounded-xl border border-line bg-surface-subtle/70 pl-10 pr-4 text-sm font-medium placeholder:text-faint transition focus:border-line-strong focus:bg-white focus:outline-none"
+            className="h-10 w-full rounded-lg border border-line bg-white pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           />
+          {!query && (
+            <kbd
+              aria-hidden="true"
+              className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 sm:inline-flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-line bg-canvas px-1 font-mono text-[10px] font-medium text-faint"
+            >
+              /
+            </kbd>
+          )}
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        {/* Clean underline tabs */}
+        <div className="mt-3 flex h-9 items-center gap-4">
           {(
             [
-              ["ALL", `All ${counts.ALL}`],
-              ["BRTS", `BRTS ${counts.BRTS}`],
-              ["RMTS", `RMTS ${counts.RMTS}`],
-              ["FREQ", `Frequent ${counts.FREQ}`],
+              ["ALL", "All", counts.ALL],
+              ["BRTS", "BRTS", counts.BRTS],
+              ["RMTS", "RMTS", counts.RMTS],
+              ["FREQ", "Frequent", counts.FREQ],
             ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                filter === key
-                  ? "bg-ink text-white"
-                  : "bg-surface-subtle text-muted hover:text-ink"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          ).map(([key, label, count]) => {
+            const active = filter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`relative flex h-full items-center gap-1 text-[12px] transition ${
+                  active ? "font-medium text-ink" : "text-muted hover:text-ink"
+                }`}
+              >
+                {label}
+                <span className="font-mono text-[10.5px] tabular-nums text-faint">
+                  {count}
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-[-1px] left-0 right-0 h-[1.5px] bg-ink"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      <div className="divide-y divide-line bg-white">
+      <div className="divide-y divide-line/70 bg-white">
         {filteredRoutes.map((r) => (
           <button
             key={r.idx}
             type="button"
             onClick={() => onSelectRoute(r.idx, 0)}
-            className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-surface-subtle/60 sm:px-5"
+            className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
           >
             <RouteBadge short={r.short} type={r.type} />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-ink">{r.long}</div>
-              <div className="mt-0.5 text-xs tabular-nums text-faint">
+              <div className="truncate text-[13px] font-medium text-ink">{r.long}</div>
+              <div className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">
                 {r.trips}/day
                 {r.first !== null && r.last !== null
-                  ? ` · ${formatMinutes(r.first)} – ${formatMinutes(r.last)}`
+                  ? ` · ${formatMinutes(r.first)}–${formatMinutes(r.last)}`
                   : ""}
               </div>
             </div>
           </button>
         ))}
         {filteredRoutes.length === 0 && (
-          <div className="px-5 py-10 text-center text-sm text-muted">
+          <div className="px-5 py-10 text-center text-[13px] text-muted">
             No routes match your search.
           </div>
         )}

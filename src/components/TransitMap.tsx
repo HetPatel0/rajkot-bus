@@ -64,18 +64,18 @@ const EMPTY_FC: GeoJsonCollection = {
 
 function createPinElement(variant: "start" | "transfer" | "end" | "stop"): HTMLDivElement {
   const el = document.createElement("div");
-  const size = variant === "stop" ? 16 : 15;
+  const size = variant === "stop" ? 14 : 13;
   el.style.width = `${size}px`;
   el.style.height = `${size}px`;
   el.style.borderRadius = "9999px";
-  el.style.border = "3px solid #ffffff";
-  el.style.boxShadow = "0 2px 8px rgba(17,19,21,0.28)";
+  el.style.border = "2.5px solid #ffffff";
+  el.style.boxShadow = "0 1px 6px rgba(17,17,16,0.28)";
   el.style.backgroundColor =
     variant === "start" || variant === "stop"
-      ? "#0b7a75"
+      ? "#0d736d"
       : variant === "transfer"
-      ? "#b45309"
-      : "#111315";
+      ? "#8a4b00"
+      : "#111110";
   el.style.cursor = "pointer";
   return el;
 }
@@ -148,11 +148,11 @@ export function TransitMap({
         source: "all-stops",
         filter: ["==", ["get", "major"], 1],
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 3, 15, 6],
-          "circle-color": "#0b7a75",
-          "circle-opacity": 0.88,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 3, 15, 5.5],
+          "circle-color": "#0d736d",
+          "circle-opacity": 0.9,
           "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 1.6,
+          "circle-stroke-width": 1.5,
         },
       });
     }
@@ -273,8 +273,8 @@ export function TransitMap({
       hoverPopup
         .setLngLat([lng, lat])
         .setHTML(
-          `<div style="font-weight:600;line-height:1.25">${name}</div>${
-            trips ? `<div style="font-size:11px;color:#59606b;margin-top:2px">${trips} scheduled buses/day</div>` : ""
+          `<div style="font-weight:600;line-height:1.25;color:#111110">${name}</div>${
+            trips ? `<div style="font-size:11px;color:#5a5a55;margin-top:2px;font-variant-numeric:tabular-nums">${trips.toLocaleString()} buses/day</div>` : ""
           }`
         )
         .addTo(map);
@@ -375,7 +375,7 @@ export function TransitMap({
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false })
         .setLngLat([s.lon, s.lat])
         .setHTML(
-          `<div style="font-weight:700">${s.name}</div><div style="font-size:11px;color:#59606b;margin-top:2px">${s.trips} scheduled buses/day</div>`
+          `<div style="font-weight:600;color:#111110">${s.name}</div><div style="font-size:11px;color:#5a5a55;margin-top:2px;font-variant-numeric:tabular-nums">${s.trips.toLocaleString()} buses/day</div>`
         )
         .addTo(map);
       activePopupRef.current = popup;
@@ -397,7 +397,7 @@ export function TransitMap({
         clearOverlay();
         return;
       }
-      const color = selection.route.type === "BRTS" ? "#0b7a75" : "#1a56db";
+      const color = selection.route.type === "BRTS" ? "#0d736d" : "#1d4ed8";
       const stops = pat.s.map((idx) => dataset.stops[idx]);
 
       const setLines = (coords: LngLat[]) => {
@@ -454,7 +454,7 @@ export function TransitMap({
     if (selection.kind === "itinerary") {
       const { itinerary } = selection;
       const legStops = itinerary.legs.map((leg) => leg.stopIndices.map((idx) => dataset.stops[idx]));
-      const legColors = itinerary.legs.map((leg) => (leg.route.type === "BRTS" ? "#0b7a75" : "#1a56db"));
+      const legColors = itinerary.legs.map((leg) => (leg.route.type === "BRTS" ? "#0d736d" : "#1d4ed8"));
 
       const updateLegs = (coordsPerLeg: LngLat[][]) => {
         lineSrc.setData({
@@ -541,15 +541,15 @@ export function TransitMap({
   }
 
   return (
-    <div className={`relative overflow-hidden bg-[#f1f3f5] ${className}`}>
+    <div className={`map-loading-grid relative overflow-hidden ${className}`}>
       <div ref={containerRef} className="h-full w-full" aria-label="Rajkot bus stops and routes map" />
 
-      {/* Minimal map style toggle + road-snap indicator */}
-      <div className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-2">
+      {/* Swiss hairline map style toggle + road-snap indicator */}
+      <div className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1.5">
         {snappedStatus !== "idle" && (
-          <span className="rounded-full border border-line bg-white/90 px-2.5 py-1 text-[11px] font-medium text-muted backdrop-blur-sm">
+          <span className="rounded-md border border-line bg-white/92 px-2 py-1 text-[11px] font-medium text-muted backdrop-blur-md">
             {snappedStatus === "snapping"
-              ? "Snapping to roads…"
+              ? "Snapping…"
               : snappedStatus === "road"
               ? "Road path"
               : "Direct line"}
@@ -558,12 +558,31 @@ export function TransitMap({
         <button
           type="button"
           onClick={() => setStyleKey((k) => (k === "positron" ? "liberty" : "positron"))}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-line bg-white/95 px-3 py-1.5 text-xs font-medium text-ink shadow-xs transition hover:bg-surface-subtle backdrop-blur-sm"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-md border border-line bg-white/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(17_17_16/0.06)] transition hover:bg-white backdrop-blur-md"
           title="Switch map detail"
         >
-          <Layers className="h-3.5 w-3.5 text-muted" />
+          <Layers className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
           {styleKey === "positron" ? "Minimal" : "Detailed"}
         </button>
+      </div>
+
+      {/* Quiet bottom-left legend key */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-md border border-line bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(17_17_16/0.05)] backdrop-blur-md">
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brts" />
+          {selection.kind === "none" ? "Major hub" : "BRTS"}
+        </span>
+        {selection.kind === "none" ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted" />
+            Stop
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rmts" />
+            RMTS
+          </span>
+        )}
       </div>
     </div>
   );

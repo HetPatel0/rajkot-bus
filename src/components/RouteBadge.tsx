@@ -14,14 +14,14 @@ export function RouteBadge({ short, type, size = "md" }: RouteBadgeProps) {
 
   const sizeClasses =
     size === "sm"
-      ? "px-1.5 py-0.5 text-[11px] min-w-[2.25rem] rounded-md"
+      ? "h-5 px-1.5 text-[11px] min-w-[2.25rem] rounded-[4px]"
       : size === "lg"
-      ? "px-2.5 py-1 text-sm min-w-[3rem] rounded-lg"
-      : "px-2 py-0.5 text-xs min-w-[2.75rem] rounded-md";
+      ? "h-7 px-2.5 text-[13px] min-w-[3.25rem] rounded-[5px]"
+      : "h-[22px] px-1.5 text-[11.5px] min-w-[2.75rem] rounded-[4px]";
 
   return (
     <span
-      className={`inline-flex items-center justify-center font-semibold tracking-tight tabular-nums shrink-0 leading-snug ${colorClasses} ${sizeClasses}`}
+      className={`inline-flex items-center justify-center font-mono font-semibold tracking-[-0.02em] tabular-nums shrink-0 leading-none ${colorClasses} ${sizeClasses}`}
     >
       {short}
     </span>

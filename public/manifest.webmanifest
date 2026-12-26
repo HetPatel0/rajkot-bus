@@ -1,11 +1,11 @@
 {
   "name": "Rajkot Bus — RMTS & BRTS",
   "short_name": "Rajkot Bus",
-  "description": "Offline-ready route planner, stop departure boards, and map for Rajkot RMTS & BRTS buses.",
+  "description": "Minimal, offline-ready route planner, stop departure boards, and vector map for Rajkot RMTS & BRTS buses.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f4f6f8",
-  "theme_color": "#0f766e",
+  "background_color": "#f6f6f5",
+  "theme_color": "#111110",
   "icons": [
     {
       "src": "icon.svg",
