@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { Layers } from "lucide-react";
+import positronStyleBase from "@/lib/map-styles/positron.json";
+import darkStyleBase from "@/lib/map-styles/dark.json";
 
 if (typeof window !== "undefined") {
   maplibregl.setWorkerUrl(
     new URL("/maplibre/maplibre-gl-worker.mjs", window.location.origin).href
   );
 }
+
 import {
   getMainPattern,
   type Itinerary,
@@ -30,21 +33,86 @@ export type MapSelection =
 
 type MapStyleKey = "positron" | "liberty";
 
-const STYLE_URLS: Record<"light" | "dark", Record<MapStyleKey, string>> = {
-  light: {
-    positron: "https://tiles.openfreemap.org/styles/positron",
-    liberty: "https://tiles.openfreemap.org/styles/liberty",
-  },
-  dark: {
-    positron: "https://tiles.openfreemap.org/styles/dark",
-    liberty: "https://tiles.openfreemap.org/styles/fiord",
-  },
+const DETAILED_STYLE_URLS: Record<"light" | "dark", string> = {
+  light: "https://tiles.openfreemap.org/styles/liberty",
+  dark: "https://tiles.openfreemap.org/styles/fiord",
 };
 
+const OFM_TILE_CACHE_KEY = "rajkot-bus:ofm-tile-url:v1";
+const OFM_TILE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function getCachedTileUrl(): string | null {
+  try {
+    const raw = localStorage.getItem(OFM_TILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { url?: string; ts?: number };
+    return typeof parsed.url === "string" && parsed.url.startsWith("https://")
+      ? parsed.url
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function getInlineMinimalStyle(theme: "light" | "dark", tileUrlOverride?: string | null): maplibregl.StyleSpecification {
+  const base = (theme === "dark" ? darkStyleBase : positronStyleBase) as unknown as maplibregl.StyleSpecification;
+  const cachedUrl = tileUrlOverride ?? (typeof window !== "undefined" ? getCachedTileUrl() : null);
+  if (!cachedUrl) return base;
+  const openmaptiles = base.sources.openmaptiles as maplibregl.VectorSourceSpecification;
+  if (openmaptiles.tiles?.[0] === cachedUrl) return base;
+  return {
+    ...base,
+    sources: {
+      ...base.sources,
+      openmaptiles: {
+        ...openmaptiles,
+        tiles: [cachedUrl],
+      },
+    },
+  };
+}
+
+/**
+ * Quietly refresh OpenFreeMap's weekly immutable tile URL at most once per 24h
+ * so the inlined style never goes stale while keeping first load at zero extra RTT.
+ */
+async function refreshOfmTileUrl(force = false): Promise<string | null> {
+  try {
+    if (!force) {
+      const raw = localStorage.getItem(OFM_TILE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { url?: string; ts?: number };
+        if (parsed.ts && Date.now() - parsed.ts < OFM_TILE_TTL_MS && parsed.url) {
+          return parsed.url;
+        }
+      }
+    }
+    const res = await fetch("https://tiles.openfreemap.org/planet");
+    if (!res.ok) return null;
+    const data = (await res.json()) as { tiles?: string[] };
+    const latest = data.tiles?.[0];
+    if (typeof latest === "string" && latest.startsWith("https://")) {
+      localStorage.setItem(
+        OFM_TILE_CACHE_KEY,
+        JSON.stringify({ url: latest, ts: Date.now() })
+      );
+      return latest;
+    }
+  } catch {
+    // offline or transient failure; keep baked snapshot URL
+  }
+  return null;
+}
+
 const RAJKOT_CENTER: LngLat = [70.7995, 22.299];
+// Generous bounds around Rajkot district so MapLibre never fetches far-off tiles
+const RAJKOT_BOUNDS: [[number, number], [number, number]] = [
+  [70.35, 21.95],
+  [71.25, 22.65],
+];
 
 interface TransitMapProps {
-  dataset: TransitDataset;
+  dataset: TransitDataset | null;
   selection: MapSelection;
   onSelectStop?: (stop: Stop) => void;
   className?: string;
@@ -87,6 +155,22 @@ function createPinElement(variant: "start" | "transfer" | "end" | "stop"): HTMLD
   return el;
 }
 
+function buildStopsGeo(dataset: TransitDataset): GeoJsonCollection {
+  return {
+    type: "FeatureCollection",
+    features: dataset.stops.map((s) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+      properties: {
+        idx: s.idx,
+        name: s.name,
+        trips: s.trips,
+        major: s.trips >= 300 ? 1 : 0,
+      },
+    })),
+  };
+}
+
 export function TransitMap({
   dataset,
   selection,
@@ -100,30 +184,22 @@ export function TransitMap({
   const activePopupRef = useRef<maplibregl.Popup | null>(null);
   const onSelectStopRef = useRef(onSelectStop);
   onSelectStopRef.current = onSelectStop;
+  const datasetRef = useRef(dataset);
+  datasetRef.current = dataset;
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const appliedStyleKeyRef = useRef<string>("");
+  const hadSelectionRef = useRef(false);
+  const selfHealedTileRef = useRef(false);
+  const allStopsGeoRef = useRef<GeoJsonCollection>(EMPTY_FC);
 
   const [styleKey, setStyleKey] = useState<MapStyleKey>("positron");
   const [mapReady, setMapReady] = useState(false);
   const [snappedStatus, setSnappedStatus] = useState<"idle" | "snapping" | "road" | "direct">("idle");
   const [webglError, setWebglError] = useState<string | null>(null);
 
-  // Build static GeoJSON of all 760 stops once
-  const allStopsGeoRef = useRef<GeoJsonCollection | null>(null);
-  if (!allStopsGeoRef.current) {
-    allStopsGeoRef.current = {
-      type: "FeatureCollection",
-      features: dataset.stops.map((s) => ({
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-        properties: {
-          idx: s.idx,
-          name: s.name,
-          trips: s.trips,
-          major: s.trips >= 300 ? 1 : 0,
-        },
-      })),
-    };
+  if (dataset && allStopsGeoRef.current === EMPTY_FC) {
+    allStopsGeoRef.current = buildStopsGeo(dataset);
   }
 
   function installLayers(map: maplibregl.Map) {
@@ -134,7 +210,7 @@ export function TransitMap({
     if (!map.getSource("all-stops")) {
       map.addSource("all-stops", {
         type: "geojson",
-        data: allStopsGeoRef.current ?? EMPTY_FC,
+        data: allStopsGeoRef.current,
       });
     }
 
@@ -244,21 +320,29 @@ export function TransitMap({
     }
   }
 
-  // Initialize MapLibre GL once
+  // Initialize MapLibre GL immediately (without waiting for transit-data.json!)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    const initialTheme: "light" | "dark" =
+      document.documentElement.classList.contains("dark") ? "dark" : themeRef.current;
+    themeRef.current = initialTheme;
+    appliedStyleKeyRef.current = `${initialTheme}:positron`;
+
     let map: maplibregl.Map;
     try {
-      const initialTheme: "light" | "dark" =
-        document.documentElement.classList.contains("dark") ? "dark" : themeRef.current;
-      themeRef.current = initialTheme;
-      appliedStyleRef.current = STYLE_URLS[initialTheme].positron;
       map = new maplibregl.Map({
         container: containerRef.current,
-        style: STYLE_URLS[initialTheme].positron,
+        style: getInlineMinimalStyle(initialTheme),
         center: RAJKOT_CENTER,
         zoom: 12.1,
+        minZoom: 9.5,
+        maxZoom: 17,
+        maxBounds: RAJKOT_BOUNDS,
+        renderWorldCopies: false,
+        fadeDuration: 0,
+        crossSourceCollisions: false,
+        refreshExpiredTiles: false,
         attributionControl: { compact: true },
         dragRotate: false,
         pitchWithRotate: false,
@@ -305,13 +389,27 @@ export function TransitMap({
 
     const handleStopClick = (e: maplibregl.MapLayerMouseEvent) => {
       const idx = Number(e.features?.[0]?.properties?.idx);
-      const s = dataset.stops[idx];
+      const s = datasetRef.current?.stops[idx];
       if (s) onSelectStopRef.current?.(s);
     };
 
     map.on("style.load", () => {
       installLayers(map);
       setMapReady(true);
+    });
+
+    // Self-heal once if an old weekly OpenFreeMap snapshot ever returns 404
+    map.on("error", (ev) => {
+      const status = (ev.error as { status?: number } | undefined)?.status;
+      if (status === 404 && !selfHealedTileRef.current) {
+        selfHealedTileRef.current = true;
+        refreshOfmTileUrl(true).then((latest) => {
+          if (latest && mapRef.current) {
+            setMapReady(false);
+            mapRef.current.setStyle(getInlineMinimalStyle(themeRef.current, latest));
+          }
+        });
+      }
     });
 
     for (const layerId of ["all-stops-major", "all-stops-minor", "route-stops-circle"]) {
@@ -327,6 +425,9 @@ export function TransitMap({
 
     mapRef.current = map;
 
+    // Non-blocking background check for newer weekly OpenFreeMap tile snapshot
+    refreshOfmTileUrl(false);
+
     return () => {
       resizeObserver.disconnect();
       hoverPopup.remove();
@@ -337,19 +438,33 @@ export function TransitMap({
       mapRef.current = null;
       setMapReady(false);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataset]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Switch between Positron/Liberty (light) or Dark/Fiord (dark)
-  const appliedStyleRef = useRef<string>("");
+  // Push stop dots into the already-mounted map the instant transit-data.json arrives
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!dataset || !map || !mapReady) return;
+    if (allStopsGeoRef.current === EMPTY_FC) {
+      allStopsGeoRef.current = buildStopsGeo(dataset);
+    }
+    const src = map.getSource("all-stops") as maplibregl.GeoJSONSource | undefined;
+    src?.setData(allStopsGeoRef.current);
+  }, [dataset, mapReady]);
+
+  // Switch between inline Minimal (Positron/Dark) and remote Detailed (Liberty/Fiord)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const nextUrl = STYLE_URLS[theme][styleKey];
-    if (!appliedStyleRef.current || appliedStyleRef.current === nextUrl) return;
-    appliedStyleRef.current = nextUrl;
+    const nextKey = `${theme}:${styleKey}`;
+    if (!appliedStyleKeyRef.current || appliedStyleKeyRef.current === nextKey) return;
+    appliedStyleKeyRef.current = nextKey;
     setMapReady(false);
-    map.setStyle(nextUrl);
+    if (styleKey === "positron") {
+      map.setStyle(getInlineMinimalStyle(theme));
+    } else {
+      map.setStyle(DETAILED_STYLE_URLS[theme]);
+    }
   }, [styleKey, theme]);
 
   // Render active selection (stop / route / itinerary) + async OSRM road snapping
@@ -373,11 +488,17 @@ export function TransitMap({
       setSnappedStatus("idle");
     };
 
-    if (selection.kind === "none") {
+    if (selection.kind === "none" || !dataset) {
       clearOverlay();
-      map.flyTo({ center: RAJKOT_CENTER, zoom: 12.1, duration: 500 });
+      // Only fly back to center when resetting from a prior selection — never on initial boot!
+      if (hadSelectionRef.current && selection.kind === "none") {
+        hadSelectionRef.current = false;
+        map.flyTo({ center: RAJKOT_CENTER, zoom: 12.1, duration: 450 });
+      }
       return () => abortCtrl.abort();
     }
+
+    hadSelectionRef.current = true;
 
     if (selection.kind === "stop") {
       clearOverlay();
@@ -397,7 +518,7 @@ export function TransitMap({
         .addTo(map);
       activePopupRef.current = popup;
 
-      map.flyTo({ center: [s.lon, s.lat], zoom: 14.8, duration: 600 });
+      map.flyTo({ center: [s.lon, s.lat], zoom: 14.8, duration: 550 });
       return () => abortCtrl.abort();
     }
 
@@ -405,7 +526,11 @@ export function TransitMap({
       if (!coordsList.length) return;
       const bounds = new maplibregl.LngLatBounds(coordsList[0], coordsList[0]);
       for (const c of coordsList) bounds.extend(c);
-      map.fitBounds(bounds, { padding: { top: 56, bottom: 56, left: 48, right: 48 }, maxZoom: 15, duration: 550 });
+      map.fitBounds(bounds, {
+        padding: { top: 56, bottom: 56, left: 48, right: 48 },
+        maxZoom: 15,
+        duration: 500,
+      });
     };
 
     if (selection.kind === "route") {
@@ -518,7 +643,7 @@ export function TransitMap({
             .setLngLat([xfer.lon, xfer.lat])
             .setPopup(
               new maplibregl.Popup({ offset: 12 }).setHTML(
-                `<strong>Transfer:</strong> ${xfer.name}<br/><span style="font-size:11px;color:#59606b">Wait ~${itinerary.transferWaitMin} min</span>`
+                `<strong>Transfer:</strong> ${xfer.name}<br/><span style="font-size:11px;color:var(--fg-muted)">Wait ~${itinerary.transferWaitMin} min</span>`
               )
             )
             .addTo(map)

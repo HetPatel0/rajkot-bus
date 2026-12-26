@@ -216,8 +216,29 @@ export function RajkotBusApp() {
       .catch((err) => setError(`Could not load Rajkot bus data: ${err.message}`));
 
     const timer = setInterval(() => setNowMin(getIstNowMinutes()), 30_000);
+
+    // Warm up the lazy MapLibre chunk on idle so mobile Map tab opens instantly
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | undefined;
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    const warmMap = () => {
+      void import("./TransitMap");
+    };
+    if (winWithIdle.requestIdleCallback) {
+      idleId = winWithIdle.requestIdleCallback(warmMap, { timeout: 1200 });
+    } else {
+      fallbackTimer = setTimeout(warmMap, 600);
+    }
+
     return () => {
       clearInterval(timer);
+      if (idleId !== undefined && winWithIdle.cancelIdleCallback) {
+        winWithIdle.cancelIdleCallback(idleId);
+      }
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
     };
@@ -332,7 +353,7 @@ export function RajkotBusApp() {
   ]);
 
   const mapCaption = useMemo(() => {
-    if (!dataset) return "";
+    if (!dataset) return "Rajkot · RMTS & BRTS";
     if (mapSelection.kind === "itinerary") {
       return mapSelection.itinerary.legs.map((l) => l.route.short).join(" → ");
     }
@@ -642,42 +663,32 @@ export function RajkotBusApp() {
           )}
         </main>
 
-        {/* Right persistent vector map on desktop */}
+        {/* Right persistent vector map on desktop — mounts immediately in parallel with transit-data.json */}
         <section className="relative hidden lg:block lg:flex-1 min-w-0">
-          {dataset ? (
-            <>
-              <TransitMap
-                dataset={dataset}
-                selection={mapSelection}
-                theme={theme}
-                onSelectStop={(s) => openStop(s.idx)}
-              />
-              <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
-                <span className="truncate">{mapCaption}</span>
-                {mapSelection.kind !== "none" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExplicitMapSelection({ kind: "none" });
-                      if (tab === "plan") setSelectedItinerary(null);
-                      if (tab === "stops") setSelectedStopIdx(null);
-                      if (tab === "routes") setSelectedRouteIdx(null);
-                    }}
-                    aria-label="Reset map view"
-                    className="pointer-events-auto text-muted transition hover:text-ink"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="map-loading-grid flex h-full w-full items-center justify-center">
-              <span className="rounded-md border border-line bg-surface/90 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm">
-                Loading map…
-              </span>
-            </div>
-          )}
+          <TransitMap
+            dataset={dataset}
+            selection={mapSelection}
+            theme={theme}
+            onSelectStop={(s) => openStop(s.idx)}
+          />
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
+            <span className="truncate">{mapCaption}</span>
+            {mapSelection.kind !== "none" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setExplicitMapSelection({ kind: "none" });
+                  if (tab === "plan") setSelectedItinerary(null);
+                  if (tab === "stops") setSelectedStopIdx(null);
+                  if (tab === "routes") setSelectedRouteIdx(null);
+                }}
+                aria-label="Reset map view"
+                className="pointer-events-auto text-muted transition hover:text-ink"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </section>
       </div>
 

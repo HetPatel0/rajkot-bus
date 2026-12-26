@@ -48,6 +48,18 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        <link rel="dns-prefetch" href="https://tiles.openfreemap.org" />
+        <link
+          rel="preconnect"
+          href="https://tiles.openfreemap.org"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/transit-data.json"
+          as="fetch"
+          crossOrigin="anonymous"
+        />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="font-sans min-h-dvh bg-canvas text-ink antialiased">
