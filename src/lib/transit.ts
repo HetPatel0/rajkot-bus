@@ -1,3 +1,4 @@
+import { buildStopAliases, foldSpelling, matchesFuzzyTokens } from "./aliases";
 import type { Lang } from "./i18n";
 import { localizeRouteLong, localizeStopName } from "./stops-gu";
 
@@ -26,6 +27,12 @@ export interface Stop {
   lon: number;
   trips: number;
   norm: string;
+  /** Spelling-folded normalized name (e.g. "kalawad" -> "kalavad", "150 ft" -> "150 feet"). */
+  folded: string;
+  /** Nicknames/shortcuts matched to this stop (e.g. "bus stand", "uni", "railway"). */
+  aliases: string[];
+  /** Combined token list for bounded typo matching. */
+  searchTokens: string[];
 }
 
 export interface RouteInfo {
@@ -41,6 +48,8 @@ export interface RouteInfo {
   headsigns: string[];
   patterns: number[];
   norm: string;
+  folded: string;
+  aliases: string[];
   searchGu: string;
 }
 
@@ -112,6 +121,16 @@ export interface Itinerary {
   nextDay: boolean;
 }
 
+export interface JourneyServiceWindow {
+  firstDepMin: number;
+  lastDepMin: number;
+  lastBusInMin: number;
+  serviceEndedToday: boolean;
+  isLastBusSoon: boolean;
+  beforeFirstBus: boolean;
+  isTransferOnly: boolean;
+}
+
 interface RawPayload {
   meta: TransitMeta;
   stops: RawStop[];
@@ -131,25 +150,44 @@ export function normalizeText(str: string): string {
 }
 
 export function hydrateDataset(raw: RawPayload): TransitDataset {
-  const stops: Stop[] = raw.stops.map((s, idx) => ({
-    idx,
-    id: s[0],
-    name: s[1],
-    nameGu: localizeStopName(s[1], "gu"),
-    lat: s[2],
-    lon: s[3],
-    trips: s[4] ?? 0,
-    norm: normalizeText(s[1]),
-  }));
+  const stops: Stop[] = raw.stops.map((s, idx) => {
+    const norm = normalizeText(s[1]);
+    const folded = foldSpelling(norm);
+    const aliases = buildStopAliases(norm);
+    const tokenSet = new Set<string>([
+      ...norm.split(" "),
+      ...folded.split(" "),
+      ...aliases.flatMap((a) => a.split(" ")),
+    ]);
+    tokenSet.delete("");
+    return {
+      idx,
+      id: s[0],
+      name: s[1],
+      nameGu: localizeStopName(s[1], "gu"),
+      lat: s[2],
+      lon: s[3],
+      trips: s[4] ?? 0,
+      norm,
+      folded,
+      aliases,
+      searchTokens: Array.from(tokenSet),
+    };
+  });
 
   const routes: RouteInfo[] = raw.routes.map((r, idx) => {
     const longGu = localizeRouteLong(r.long, "gu");
     const headsignsGu = r.headsigns.map((h) => localizeStopName(h, "gu")).join(" ");
+    const norm = normalizeText(`${r.short} ${r.long} ${r.headsigns.join(" ")}`);
+    const folded = foldSpelling(norm);
+    const aliases = buildStopAliases(norm);
     return {
       ...r,
       idx,
       longGu,
-      norm: normalizeText(`${r.short} ${r.long} ${r.headsigns.join(" ")}`),
+      norm,
+      folded,
+      aliases,
       searchGu: `${r.short} ${longGu} ${headsignsGu}`.toLowerCase(),
     };
   });
@@ -284,6 +322,58 @@ function firstDepartureAtOrAfter(starts: number[], offset: number, minDep: numbe
   return ans === -1 ? null : starts[ans] + offset;
 }
 
+/**
+ * Find the last departure time <= maxDep in a sorted list of trip start times + offset.
+ * Returns null if no trip departs at or before maxDep.
+ */
+function lastDepartureAtOrBefore(starts: number[], offset: number, maxDep: number): number | null {
+  let lo = 0;
+  let hi = starts.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] + offset <= maxDep) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans === -1 ? null : starts[ans] + offset;
+}
+
+/** Resolve a URL stop identifier (normalized name, exact id, or fuzzy/alias match). */
+export function resolveStopParam(ds: TransitDataset, rawValue: string): Stop | null {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+
+  const byId = ds.stops.find((s) => s.id === trimmed);
+  if (byId) return byId;
+
+  const norm = normalizeText(trimmed);
+  if (norm) {
+    const exactIdxs = ds.stopsByName.get(norm);
+    if (exactIdxs?.length) {
+      return exactIdxs
+        .map((i) => ds.stops[i])
+        .sort((a, b) => b.trips - a.trips)[0];
+    }
+  }
+
+  const folded = foldSpelling(norm);
+  if (folded) {
+    const foldedMatch = ds.popularStops.find((s) => s.folded === folded);
+    if (foldedMatch) return foldedMatch;
+  }
+
+  const guMatch = ds.popularStops.find(
+    (s) => s.nameGu.toLowerCase() === trimmed.toLowerCase()
+  );
+  if (guMatch) return guMatch;
+
+  return searchStops(ds, trimmed, 1)[0] ?? null;
+}
+
 /** Get all platform stops that share the same normalized name (or are within 200m). */
 export function expandStopGroup(ds: TransitDataset, stopIdx: number, radiusMeters = 180): number[] {
   const anchor = ds.stops[stopIdx];
@@ -300,42 +390,106 @@ export function expandStopGroup(ds: TransitDataset, stopIdx: number, radiusMeter
   return Array.from(group);
 }
 
-/** Deduplicated stop list for autocomplete/search (keeps highest-trip representative per name). */
-export function searchStops(ds: TransitDataset, query: string, limit = 12): Stop[] {
+/** Score a stop against a user query (0 = no match, higher = better match). */
+export function scoreStopMatch(stop: Stop, query: string): number {
   const rawQ = query.trim().toLowerCase();
+  if (!rawQ) return 100;
   const q = normalizeText(query);
-  const hasQuery = rawQ.length > 0;
-  const seen = new Set<string>();
-  const exactPrefix: Stop[] = [];
-  const wordPrefix: Stop[] = [];
-  const substring: Stop[] = [];
+  const qFolded = foldSpelling(q);
+  const nameGuLower = stop.nameGu.toLowerCase();
 
-  for (const s of ds.popularStops) {
-    if (hasQuery) {
-      const enMatch = q.length > 0 && s.norm.includes(q);
-      const guMatch = s.nameGu.toLowerCase().includes(rawQ);
-      if (!enMatch && !guMatch) continue;
-    }
-    if (seen.has(s.norm)) continue;
-    seen.add(s.norm);
-    if (
-      !hasQuery ||
-      (q.length > 0 && s.norm.startsWith(q)) ||
-      s.nameGu.toLowerCase().startsWith(rawQ)
-    ) {
-      exactPrefix.push(s);
-    } else if (
-      (q.length > 0 && s.norm.split(" ").some((w) => w.startsWith(q))) ||
-      s.nameGu.toLowerCase().split(/[\s/()-]+/).some((w) => w.startsWith(rawQ))
-    ) {
-      wordPrefix.push(s);
-    } else {
-      substring.push(s);
-    }
-    if (exactPrefix.length >= limit && !hasQuery) break;
+  if (q.length > 0 && stop.aliases.some((a) => a === q || a === qFolded)) {
+    return 110;
   }
 
-  return [...exactPrefix, ...wordPrefix, ...substring].slice(0, limit);
+  if (
+    (q.length > 0 && stop.norm.startsWith(q)) ||
+    nameGuLower.startsWith(rawQ) ||
+    (qFolded.length > 0 && stop.folded.startsWith(qFolded))
+  ) {
+    return 100;
+  }
+
+  if (
+    (q.length > 0 && stop.norm.split(" ").some((w) => w.startsWith(q))) ||
+    nameGuLower.split(/[\s/()-]+/).some((w) => w.startsWith(rawQ)) ||
+    (qFolded.length > 0 && stop.folded.split(" ").some((w) => w.startsWith(qFolded)))
+  ) {
+    return 80;
+  }
+
+  if (
+    q.length > 0 &&
+    stop.aliases.some((a) => a.startsWith(q) || a.startsWith(qFolded))
+  ) {
+    return 70;
+  }
+
+  if (
+    (q.length > 0 && stop.norm.includes(q)) ||
+    nameGuLower.includes(rawQ) ||
+    (qFolded.length > 0 && stop.folded.includes(qFolded))
+  ) {
+    return 50;
+  }
+
+  if (q.length > 0 && stop.aliases.some((a) => a.includes(q) || (qFolded.length > 0 && a.includes(qFolded)))) {
+    return 40;
+  }
+
+  if (qFolded.length >= 4 && matchesFuzzyTokens(qFolded, stop.searchTokens)) {
+    return 20;
+  }
+
+  return 0;
+}
+
+/** Check whether a route matches a query across English, Gujarati, spelling variants, and aliases. */
+export function matchesRouteQuery(route: RouteInfo, query: string): boolean {
+  const rawQ = query.trim().toLowerCase();
+  if (!rawQ) return true;
+  const q = normalizeText(query);
+  const qFolded = foldSpelling(q);
+
+  if (q.length > 0 && route.norm.includes(q)) return true;
+  if (qFolded.length > 0 && route.folded.includes(qFolded)) return true;
+  if (route.searchGu.includes(rawQ)) return true;
+  if (
+    q.length > 0 &&
+    route.aliases.some((a) => a.includes(q) || (qFolded.length > 0 && a.includes(qFolded)))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Deduplicated stop list for autocomplete/search (ranked across prefix, alias, spelling, and typo fallback). */
+export function searchStops(ds: TransitDataset, query: string, limit = 12): Stop[] {
+  const rawQ = query.trim();
+  const seen = new Set<string>();
+
+  if (!rawQ) {
+    const top: Stop[] = [];
+    for (const s of ds.popularStops) {
+      if (seen.has(s.norm)) continue;
+      seen.add(s.norm);
+      top.push(s);
+      if (top.length >= limit) break;
+    }
+    return top;
+  }
+
+  const scored: Array<{ stop: Stop; score: number }> = [];
+  for (const s of ds.popularStops) {
+    if (seen.has(s.norm)) continue;
+    const score = scoreStopMatch(s, rawQ);
+    if (score === 0) continue;
+    seen.add(s.norm);
+    scored.push({ stop: s, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score || b.stop.trips - a.stop.trips);
+  return scored.slice(0, limit).map((item) => item.stop);
 }
 
 /** Find upcoming scheduled departures from a stop (or all same-name platforms if combineSameName). */
@@ -618,6 +772,273 @@ export function planJourneys(
     .slice(0, Math.max(0, maxResults - directs.length));
 
   return [...directs.slice(0, maxResults), ...transfers].slice(0, maxResults);
+}
+
+/**
+ * Find direct and 1-transfer itineraries arriving on or before `arriveByMin`.
+ * Sorted by latest departure first so riders see the latest bus they can catch.
+ */
+export function planJourneysArriveBy(
+  ds: TransitDataset,
+  fromStopIdx: number,
+  toStopIdx: number,
+  arriveByMin: number,
+  maxResults = 12,
+  nowMin = arriveByMin
+): Itinerary[] {
+  const fromGroup = expandStopGroup(ds, fromStopIdx, 180);
+  const toGroup = expandStopGroup(ds, toStopIdx, 180);
+  const fromSet = new Set(fromGroup);
+  const toSet = new Set(toGroup);
+
+  if (fromGroup.some((s) => toSet.has(s))) return [];
+
+  // 1) Direct trips arriving <= arriveByMin
+  const directBest = new Map<string, Itinerary>();
+  for (const sIdx of fromGroup) {
+    for (const { p: pIdx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
+      const pat = ds.patterns[pIdx];
+      for (let toPos = fromPos + 1; toPos < pat.s.length; toPos++) {
+        const destIdx = pat.s[toPos];
+        if (!toSet.has(destIdx)) continue;
+
+        const depOffset = pat.o[fromPos];
+        const duration = pat.o[toPos] - depOffset;
+        const maxDep = arriveByMin - duration;
+        const dep = lastDepartureAtOrBefore(pat.t, depOffset, maxDep);
+        if (dep === null) break;
+
+        const arr = dep + duration;
+        const route = ds.routes[pat.r];
+        const routeKey = `${route.idx}:${pat.d}`;
+
+        const cand: Itinerary = {
+          id: `AD-${route.short}-${dep}-${arr}-${sIdx}-${destIdx}`,
+          kind: "direct",
+          legs: [
+            {
+              routeIdx: route.idx,
+              route,
+              patternIdx: pIdx,
+              direction: pat.d,
+              headsign: pat.h || route.long,
+              fromStopIdx: sIdx,
+              toStopIdx: destIdx,
+              depMin: dep,
+              arrMin: arr,
+              stopsCount: toPos - fromPos,
+              stopIndices: pat.s.slice(fromPos, toPos + 1),
+            },
+          ],
+          depMin: dep,
+          arrMin: arr,
+          durationMin: duration,
+          waitMin: dep - nowMin,
+          transferWaitMin: 0,
+          transferStopIdx: null,
+          nextDay: false,
+        };
+
+        const existing = directBest.get(routeKey);
+        if (
+          !existing ||
+          cand.depMin > existing.depMin ||
+          (cand.depMin === existing.depMin && cand.durationMin < existing.durationMin)
+        ) {
+          directBest.set(routeKey, cand);
+        }
+        break;
+      }
+    }
+  }
+
+  const directs = Array.from(directBest.values()).sort(
+    (a, b) => b.depMin - a.depMin || a.durationMin - b.durationMin
+  );
+
+  // 2) 1-transfer trips arriving <= arriveByMin
+  const transferBest = new Map<string, Itinerary>();
+  if (directs.length < 5) {
+    const directRouteSet = new Set(directs.map((d) => d.legs[0].routeIdx));
+    const destPatterns = new Map<number, Array<{ pIdx: number; toPos: number }>>();
+    for (const dIdx of toGroup) {
+      for (const { p: pIdx, pos: toPos } of ds.stopPatterns[dIdx] ?? []) {
+        if (toPos === 0) continue;
+        const list = destPatterns.get(pIdx) ?? [];
+        list.push({ pIdx, toPos });
+        destPatterns.set(pIdx, list);
+      }
+    }
+
+    const reachDestByStop = new Map<
+      number,
+      Array<{ pIdx: number; midPos: number; toPos: number }>
+    >();
+    for (const entries of destPatterns.values()) {
+      for (const { pIdx, toPos } of entries) {
+        const pat = ds.patterns[pIdx];
+        for (let midPos = 0; midPos < toPos; midPos++) {
+          const sIdx = pat.s[midPos];
+          if (fromSet.has(sIdx)) continue;
+          const arr = reachDestByStop.get(sIdx) ?? [];
+          arr.push({ pIdx, midPos, toPos });
+          reachDestByStop.set(sIdx, arr);
+        }
+      }
+    }
+
+    for (const sIdx of fromGroup) {
+      for (const { p: p1Idx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
+        const pat1 = ds.patterns[p1Idx];
+        const route1 = ds.routes[pat1.r];
+        if (directRouteSet.has(route1.idx)) continue;
+
+        for (let mid1Pos = fromPos + 1; mid1Pos < pat1.s.length; mid1Pos++) {
+          const midStopIdx = pat1.s[mid1Pos];
+          if (toSet.has(midStopIdx)) break;
+          const leg2Options = reachDestByStop.get(midStopIdx);
+          if (!leg2Options) continue;
+
+          const dur1 = pat1.o[mid1Pos] - pat1.o[fromPos];
+          for (const { pIdx: p2Idx, midPos: mid2Pos, toPos: to2Pos } of leg2Options) {
+            const pat2 = ds.patterns[p2Idx];
+            if (pat2.r === pat1.r) continue;
+            const dur2 = pat2.o[to2Pos] - pat2.o[mid2Pos];
+            const dep2 = lastDepartureAtOrBefore(pat2.t, pat2.o[mid2Pos], arriveByMin - dur2);
+            if (dep2 === null) continue;
+
+            const maxDep1 = dep2 - 3 - dur1; // 3-min transfer buffer
+            const dep1 = lastDepartureAtOrBefore(pat1.t, pat1.o[fromPos], maxDep1);
+            if (dep1 === null) continue;
+
+            const arr1 = dep1 + dur1;
+            const xferWait = dep2 - arr1;
+            if (xferWait > 35) continue;
+
+            const arr2 = dep2 + dur2;
+            const route2 = ds.routes[pat2.r];
+            const pairKey = `${route1.idx}-${route2.idx}`;
+            const cand: Itinerary = {
+              id: `AT-${route1.short}-${route2.short}-${dep1}-${arr2}-${midStopIdx}`,
+              kind: "transfer",
+              legs: [
+                {
+                  routeIdx: route1.idx,
+                  route: route1,
+                  patternIdx: p1Idx,
+                  direction: pat1.d,
+                  headsign: pat1.h || route1.long,
+                  fromStopIdx: sIdx,
+                  toStopIdx: midStopIdx,
+                  depMin: dep1,
+                  arrMin: arr1,
+                  stopsCount: mid1Pos - fromPos,
+                  stopIndices: pat1.s.slice(fromPos, mid1Pos + 1),
+                },
+                {
+                  routeIdx: route2.idx,
+                  route: route2,
+                  patternIdx: p2Idx,
+                  direction: pat2.d,
+                  headsign: pat2.h || route2.long,
+                  fromStopIdx: midStopIdx,
+                  toStopIdx: pat2.s[to2Pos],
+                  depMin: dep2,
+                  arrMin: arr2,
+                  stopsCount: to2Pos - mid2Pos,
+                  stopIndices: pat2.s.slice(mid2Pos, to2Pos + 1),
+                },
+              ],
+              depMin: dep1,
+              arrMin: arr2,
+              durationMin: arr2 - dep1,
+              waitMin: dep1 - nowMin,
+              transferWaitMin: xferWait,
+              transferStopIdx: midStopIdx,
+              nextDay: false,
+            };
+
+            const existing = transferBest.get(pairKey);
+            if (
+              !existing ||
+              cand.depMin > existing.depMin ||
+              (cand.depMin === existing.depMin && cand.durationMin < existing.durationMin)
+            ) {
+              transferBest.set(pairKey, cand);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const transfers = Array.from(transferBest.values());
+  return [...directs, ...transfers]
+    .sort(
+      (a, b) =>
+        b.depMin - a.depMin ||
+        a.legs.length - b.legs.length ||
+        a.durationMin - b.durationMin
+    )
+    .slice(0, maxResults);
+}
+
+/**
+ * Compute first and last scheduled departures for a journey pair so the UI can
+ * warn riders when the last bus is leaving soon or service has ended for today.
+ */
+export function getJourneyServiceWindow(
+  ds: TransitDataset,
+  fromStopIdx: number,
+  toStopIdx: number,
+  nowMin: number,
+  lastBusWarnMin = 45
+): JourneyServiceWindow | null {
+  const fromGroup = expandStopGroup(ds, fromStopIdx, 180);
+  const toGroup = expandStopGroup(ds, toStopIdx, 180);
+  const toSet = new Set(toGroup);
+  if (fromGroup.some((s) => toSet.has(s))) return null;
+
+  let firstDepMin = Infinity;
+  let lastDepMin = -Infinity;
+  let isTransferOnly = false;
+
+  for (const sIdx of fromGroup) {
+    for (const { p: pIdx, pos: fromPos } of ds.stopPatterns[sIdx] ?? []) {
+      const pat = ds.patterns[pIdx];
+      if (pat.t.length === 0) continue;
+      for (let toPos = fromPos + 1; toPos < pat.s.length; toPos++) {
+        if (!toSet.has(pat.s[toPos])) continue;
+        const off = pat.o[fromPos];
+        const first = pat.t[0] + off;
+        const last = pat.t[pat.t.length - 1] + off;
+        if (first < firstDepMin) firstDepMin = first;
+        if (last > lastDepMin) lastDepMin = last;
+        break;
+      }
+    }
+  }
+
+  // Fallback to 1-transfer bounds when no direct route exists
+  if (firstDepMin === Infinity) {
+    const earliest = planJourneys(ds, fromStopIdx, toStopIdx, 0, 1);
+    const latest = planJourneysArriveBy(ds, fromStopIdx, toStopIdx, 1440 + 300, 1, 0);
+    if (earliest.length === 0 || latest.length === 0) return null;
+    firstDepMin = earliest[0].depMin;
+    lastDepMin = latest[0].depMin;
+    isTransferOnly = true;
+  }
+
+  const lastBusInMin = lastDepMin - nowMin;
+  return {
+    firstDepMin,
+    lastDepMin,
+    lastBusInMin,
+    serviceEndedToday: lastBusInMin < 0,
+    isLastBusSoon: lastBusInMin >= 0 && lastBusInMin <= lastBusWarnMin,
+    beforeFirstBus: nowMin < firstDepMin,
+    isTransferOnly,
+  };
 }
 
 /** Estimate typical headway in minutes for a route across all patterns in direction 0. */

@@ -17,10 +17,10 @@ A simple list of feature ideas to make **Rajkot Bus** more useful for everyday R
 
 ## Everyday Convenience (Easy Wins)
 
-- [ ] **Gujarati language toggle (English / ગુજરાતી)** — Switch buttons, labels, and messages between English and Gujarati while keeping stop names easy to recognize.
-- [ ] **Shareable trip & route links** — Put the selected From/To stops or route in the URL and add a "Share" button with a WhatsApp-friendly summary (e.g. `?from=Trikon+Baug&to=AIIMS`).
-- [ ] **Saved daily trips (Home / College / Work)** — Save regular From → To pairs so riders can check the next bus in one tap when opening the app.
-- [ ] **"Arrive by" time option** — Let riders choose *"I need to reach by 9:00 AM"* and show the latest bus they should catch, alongside "Leave now / Leave at".
+- [x] **Gujarati language toggle (English / ગુજરાતી)** — Switch buttons, labels, stop names, routes, and messages between English and Gujarati with bilingual search.
+- [x] **Shareable trip & route links** — Put the selected From/To stops or route in the URL and add a "Share" button with a WhatsApp-friendly summary (e.g. `?from=Trikon+Baug&to=AIIMS`).
+- [x] **Saved daily trips (Home / College / Work)** — Save regular From → To pairs so riders can check the next bus in one tap when opening the app.
+- [x] **"Arrive by" time option** — Let riders choose *"I need to reach by 9:00 AM"* and show the latest bus they should catch, alongside "Leave now / Depart at".
 - [ ] **Better map interactions** — Add a **"My location" button** on the map, tap any stop dot to jump straight to its departures, and show distance/walking time from your current location to the first stop.
 
 ---
@@ -29,9 +29,9 @@ A simple list of feature ideas to make **Rajkot Bus** more useful for everyday R
 
 - [ ] **Walking to a nearby stop** — Suggest *"walk 4 min to X, catch bus Y"* when a better bus leaves from a stop ~300 m away, plus filters for **direct only**, **fewest stops**, or **BRTS only**.
 - [ ] **2-transfer trips (when needed)** — Add a fallback for 2-transfer rides to connect far corners of Rajkot when no direct or 1-transfer option exists.
-- [ ] **Last bus / first bus warning** — Highlight *"Last bus tonight in 18 min"* or *"No more buses today — first bus tomorrow at 6:00 AM"* so riders don't get stranded.
+- [x] **Last bus / first bus warning** — Highlight *"Last bus tonight in 18 min"* or *"No more buses today — first bus tomorrow at 6:00 AM"* so riders don't get stranded.
 - [ ] **Offline printable timetable card** — Download or print a clean single-route timetable image/PDF for seniors or low-network areas.
-- [ ] **Stop nicknames & spelling help** — Match common local spellings and shortcuts in fuzzy search (e.g. `kalawad`, `bus stand`, `uni`, `railway`, `150 ft`, `gondal`).
+- [x] **Stop nicknames & spelling help** — Match common local spellings and shortcuts in fuzzy search (e.g. `kalawad`, `bus stand`, `uni`, `railway`, `150 ft`, `gondal`).
 
 ---
 

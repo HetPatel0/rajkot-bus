@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   ArrowLeft,
   ChevronRight,
+  Clock,
   LocateFixed,
   Map as MapIcon,
   Navigation,
@@ -11,6 +12,11 @@ import {
   Star,
 } from "lucide-react";
 import { getMessages, type Lang } from "@/lib/i18n";
+import {
+  buildAbsoluteUrl,
+  buildSearchString,
+  buildStopShareText,
+} from "@/lib/share";
 import { localizeStopName } from "@/lib/stops-gu";
 import {
   formatCountdown,
@@ -18,11 +24,12 @@ import {
   formatMinutes,
   getStopDepartures,
   haversineMeters,
-  normalizeText,
+  scoreStopMatch,
   type Stop,
   type TransitDataset,
 } from "@/lib/transit";
 import { RouteBadge } from "./RouteBadge";
+import { ShareMenu } from "./ShareMenu";
 
 type GeoStatus =
   | { kind: "none" }
@@ -67,11 +74,9 @@ export function StopsView({
   const t = getMessages(lang).stops;
 
   const stopsList = useMemo(() => {
-    const rawQ = query.trim().toLowerCase();
-    const q = normalizeText(query);
-    const hasQuery = rawQ.length > 0;
+    const hasQuery = query.trim().length > 0;
     const seen = new Set<string>();
-    const items: Array<{ stop: Stop; dist: number | null }> = [];
+    const scored: Array<{ stop: Stop; dist: number | null; score: number }> = [];
 
     const source = userPos
       ? dataset.stops
@@ -83,17 +88,23 @@ export function StopsView({
       : dataset.popularStops.map((stop) => ({ stop, dist: null as number | null }));
 
     for (const item of source) {
-      if (hasQuery) {
-        const enMatch = q.length > 0 && item.stop.norm.includes(q);
-        const guMatch = item.stop.nameGu.toLowerCase().includes(rawQ);
-        if (!enMatch && !guMatch) continue;
-      }
       if (seen.has(item.stop.norm)) continue;
+      const score = hasQuery ? scoreStopMatch(item.stop, query) : 100;
+      if (score === 0) continue;
       seen.add(item.stop.norm);
-      items.push(item);
-      if (items.length >= 60) break;
+      scored.push({ ...item, score });
+      if (!hasQuery && scored.length >= 60) break;
     }
-    return items;
+
+    if (hasQuery) {
+      scored.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (a.dist !== null && b.dist !== null) return a.dist - b.dist;
+        return b.stop.trips - a.stop.trips;
+      });
+    }
+
+    return scored.slice(0, 60).map(({ stop, dist }) => ({ stop, dist }));
   }, [dataset, query, userPos]);
 
   const activeStop = selectedStopIdx !== null ? dataset.stops[selectedStopIdx] : null;
@@ -102,6 +113,28 @@ export function StopsView({
     if (!activeStop) return [];
     return getStopDepartures(dataset, activeStop.idx, nowMin, depFilter, 40);
   }, [dataset, activeStop, nowMin, depFilter]);
+
+  const stopShareUrl = useMemo(() => {
+    if (!activeStop) return "";
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+    const search = buildSearchString({
+      tab: "stops",
+      selectedStop: activeStop,
+      includeLang: lang,
+    });
+    return buildAbsoluteUrl(origin, pathname, search);
+  }, [activeStop, lang]);
+
+  const stopShareText = useMemo(() => {
+    if (!activeStop) return "";
+    return buildStopShareText({
+      stop: activeStop,
+      departures,
+      url: stopShareUrl,
+      lang,
+    });
+  }, [activeStop, departures, stopShareUrl, lang]);
 
   function handleLocate() {
     if (!navigator.geolocation) {
@@ -168,19 +201,22 @@ export function StopsView({
                 #{activeStop.id} · {activeStop.trips.toLocaleString()} {t.busesPerDay}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onToggleFavorite(activeStop.idx)}
-              aria-label={isFav ? t.removeSaved : t.saveStop}
-              aria-pressed={isFav}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${
-                isFav
-                  ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
-                  : "border-line text-muted hover:border-line-strong hover:text-ink"
-              }`}
-            >
-              <Star className={`h-3.5 w-3.5 ${isFav ? "fill-amber-500 text-amber-500" : ""}`} />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <ShareMenu url={stopShareUrl} text={stopShareText} lang={lang} iconOnly />
+              <button
+                type="button"
+                onClick={() => onToggleFavorite(activeStop.idx)}
+                aria-label={isFav ? t.removeSaved : t.saveStop}
+                aria-pressed={isFav}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${
+                  isFav
+                    ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
+                    : "border-line text-muted hover:border-line-strong hover:text-ink"
+                }`}
+              >
+                <Star className={`h-3.5 w-3.5 ${isFav ? "fill-amber-500 text-amber-500" : ""}`} />
+              </button>
+            </div>
           </div>
 
           <div className="mt-3.5 flex flex-wrap gap-1.5">
@@ -239,6 +275,14 @@ export function StopsView({
             {formatMinutes(nowMin)}
           </span>
         </div>
+
+        {/* Last bus / service ended banner */}
+        {departures.length > 0 && departures.every((d) => d.nextDay) && (
+          <div className="flex items-center gap-2 border-b border-amber-ink/15 bg-amber-soft px-4 py-2 text-[12px] font-medium text-amber-ink sm:px-5">
+            <Clock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} />
+            <span>{t.serviceEnded(formatMinutes(departures[0].depMin))}</span>
+          </div>
+        )}
 
         {/* Departures */}
         <div className="divide-y divide-line">

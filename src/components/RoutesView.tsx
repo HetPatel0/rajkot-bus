@@ -3,16 +3,22 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, Map as MapIcon, Search } from "lucide-react";
 import { getMessages, type Lang } from "@/lib/i18n";
+import {
+  buildAbsoluteUrl,
+  buildRouteShareText,
+  buildSearchString,
+} from "@/lib/share";
 import { localizeStopName } from "@/lib/stops-gu";
 import {
   estimateHeadway,
   formatMinutes,
   getMainPattern,
-  normalizeText,
+  matchesRouteQuery,
   type RouteInfo,
   type TransitDataset,
 } from "@/lib/transit";
 import { RouteBadge } from "./RouteBadge";
+import { ShareMenu } from "./ShareMenu";
 
 interface RoutesViewProps {
   dataset: TransitDataset;
@@ -50,19 +56,11 @@ export function RoutesView({
   );
 
   const filteredRoutes = useMemo(() => {
-    const rawQ = query.trim().toLowerCase();
-    const q = normalizeText(query);
-    const hasQuery = rawQ.length > 0;
     return dataset.routes.filter((r) => {
       if (filter === "BRTS" && r.type !== "BRTS") return false;
       if (filter === "RMTS" && r.type !== "RMTS") return false;
       if (filter === "FREQ" && r.trips < 40) return false;
-      if (hasQuery) {
-        const enMatch = q.length > 0 && r.norm.includes(q);
-        const guMatch = r.searchGu.includes(rawQ);
-        if (!enMatch && !guMatch) return false;
-      }
-      return true;
+      return matchesRouteQuery(r, query);
     });
   }, [dataset, query, filter]);
 
@@ -90,6 +88,29 @@ export function RoutesView({
     return { list: activePattern.t.slice(0, 6), nextDay: true };
   }, [activePattern, nowMin]);
 
+  const routeShareUrl = useMemo(() => {
+    if (!activeRoute) return "";
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+    const search = buildSearchString({
+      tab: "routes",
+      selectedRoute: activeRoute,
+      selectedDirection: activePattern?.d ?? 0,
+      includeLang: lang,
+    });
+    return buildAbsoluteUrl(origin, pathname, search);
+  }, [activeRoute, activePattern, lang]);
+
+  const routeShareText = useMemo(() => {
+    if (!activeRoute) return "";
+    return buildRouteShareText({
+      route: activeRoute,
+      headway,
+      url: routeShareUrl,
+      lang,
+    });
+  }, [activeRoute, headway, routeShareUrl, lang]);
+
   // Route detail view
   if (activeRoute && activePattern) {
     return (
@@ -104,14 +125,17 @@ export function RoutesView({
               <ArrowLeft className="h-3.5 w-3.5" />
               {t.back}
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenRouteOnMap(activeRoute, activePattern.d)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
-            >
-              <MapIcon className="h-3 w-3 text-brts-text" />
-              {t.map}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <ShareMenu url={routeShareUrl} text={routeShareText} lang={lang} />
+              <button
+                type="button"
+                onClick={() => onOpenRouteOnMap(activeRoute, activePattern.d)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
+              >
+                <MapIcon className="h-3 w-3 text-brts-text" />
+                {t.map}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-start gap-2.5">

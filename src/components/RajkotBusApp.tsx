@@ -15,12 +15,18 @@ import {
   WifiOff,
 } from "lucide-react";
 import { LANG_STORAGE_KEY, getMessages, type Lang } from "@/lib/i18n";
+import {
+  buildSearchString,
+  parseShareParams,
+  type PlanTimeMode,
+} from "@/lib/share";
 import { localizeStopName } from "@/lib/stops-gu";
 import { PROJECT } from "@/lib/project";
 import {
   formatMinutes,
   getIstNowMinutes,
   hydrateDataset,
+  resolveStopParam,
   type Itinerary,
   type RouteInfo,
   type Stop,
@@ -28,7 +34,7 @@ import {
 } from "@/lib/transit";
 import { AboutDialog } from "./AboutDialog";
 import { LanguageToggle } from "./LanguageToggle";
-import { PlanView } from "./PlanView";
+import { PlanView, type SavedTrip } from "./PlanView";
 import { RoutesView } from "./RoutesView";
 import { StopsView } from "./StopsView";
 import { ThemeToggle, type Theme } from "./ThemeToggle";
@@ -60,6 +66,7 @@ type TabKey = "plan" | "stops" | "routes" | "map";
 
 const FAV_STORAGE_KEY = "rajkot-bus:fav-stops:v1";
 const RECENT_STORAGE_KEY = "rajkot-bus:recent-pairs:v1";
+const SAVED_TRIPS_STORAGE_KEY = "rajkot-bus:saved-trips:v1";
 const THEME_STORAGE_KEY = "rajkot-bus:theme:v1";
 
 function BrandMark() {
@@ -261,14 +268,18 @@ export function RajkotBusApp() {
   // Shared state so desktop split map always reflects the current view
   const [fromStop, setFromStop] = useState<Stop | null>(null);
   const [toStop, setToStop] = useState<Stop | null>(null);
+  const [timeMode, setTimeMode] = useState<PlanTimeMode>("now");
+  const [customTime, setCustomTime] = useState("09:00");
   const [selectedItinerary, setSelectedItinerary] = useState<Itinerary | null>(null);
   const [selectedStopIdx, setSelectedStopIdx] = useState<number | null>(null);
   const [selectedRouteIdx, setSelectedRouteIdx] = useState<number | null>(null);
   const [selectedDirection, setSelectedDirection] = useState<number>(0);
   const [explicitMapSelection, setExplicitMapSelection] = useState<MapSelection | null>(null);
+  const urlHydratedRef = useRef(false);
 
   const [favorites, setFavorites] = useState<number[]>([]);
   const [recentPairs, setRecentPairs] = useState<Array<{ from: string; to: string }>>([]);
+  const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
 
   useEffect(() => {
     try {
@@ -276,6 +287,11 @@ export function RajkotBusApp() {
       if (savedFav) setFavorites(JSON.parse(savedFav));
       const savedRecent = localStorage.getItem(RECENT_STORAGE_KEY);
       if (savedRecent) setRecentPairs(JSON.parse(savedRecent));
+      const savedDaily = localStorage.getItem(SAVED_TRIPS_STORAGE_KEY);
+      if (savedDaily) {
+        const parsed = JSON.parse(savedDaily);
+        if (Array.isArray(parsed)) setSavedTrips(parsed.slice(0, 8));
+      }
     } catch {
       // ignore storage errors
     }
@@ -359,12 +375,116 @@ export function RajkotBusApp() {
     });
   }, []);
 
+  // Hydrate initial view from shareable URL query params once dataset loads
+  useEffect(() => {
+    if (!dataset || urlHydratedRef.current) return;
+    urlHydratedRef.current = true;
+    const parsed = parseShareParams(window.location.search);
+
+    if (parsed.lang) {
+      handleToggleLang(parsed.lang);
+    }
+
+    if (parsed.route) {
+      const needle = parsed.route.toLowerCase();
+      const route = dataset.routes.find((r) => r.short.toLowerCase() === needle);
+      if (route) {
+        setSelectedRouteIdx(route.idx);
+        setSelectedDirection(parsed.dir ?? 0);
+        setTab("routes");
+        return;
+      }
+    }
+
+    if (parsed.stop) {
+      const stop = resolveStopParam(dataset, parsed.stop);
+      if (stop) {
+        setSelectedStopIdx(stop.idx);
+        setTab("stops");
+        return;
+      }
+    }
+
+    if (parsed.from || parsed.to) {
+      if (parsed.from) {
+        const f = resolveStopParam(dataset, parsed.from);
+        if (f) setFromStop(f);
+      }
+      if (parsed.to) {
+        const dest = resolveStopParam(dataset, parsed.to);
+        if (dest) setToStop(dest);
+      }
+      if (parsed.mode) setTimeMode(parsed.mode);
+      if (parsed.time) setCustomTime(parsed.time);
+      setTab("plan");
+    }
+  }, [dataset, handleToggleLang]);
+
+  // Keep browser URL synced with the active shareable trip/stop/route state
+  useEffect(() => {
+    if (!dataset || !urlHydratedRef.current) return;
+    const selectedStop = selectedStopIdx !== null ? dataset.stops[selectedStopIdx] ?? null : null;
+    const selectedRoute =
+      selectedRouteIdx !== null ? dataset.routes[selectedRouteIdx] ?? null : null;
+    const nextSearch = buildSearchString({
+      tab,
+      fromStop,
+      toStop,
+      timeMode,
+      customTime,
+      selectedStop,
+      selectedRoute,
+      selectedDirection,
+    });
+    const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [
+    dataset,
+    tab,
+    fromStop,
+    toStop,
+    timeMode,
+    customTime,
+    selectedStopIdx,
+    selectedRouteIdx,
+    selectedDirection,
+  ]);
+
   const recordPair = useCallback((from: string, to: string) => {
     setRecentPairs((prev) => {
       const filtered = prev.filter((p) => !(p.from === from && p.to === to));
       const next = [{ from, to }, ...filtered].slice(0, 3);
       try {
         localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSaveTrip = useCallback((trip: Omit<SavedTrip, "id">) => {
+    setSavedTrips((prev) => {
+      const filtered = prev.filter((t) => !(t.from === trip.from && t.to === trip.to));
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const next = [{ ...trip, id }, ...filtered].slice(0, 8);
+      try {
+        localStorage.setItem(SAVED_TRIPS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleRemoveSavedTrip = useCallback((id: string) => {
+    setSavedTrips((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      try {
+        localStorage.setItem(SAVED_TRIPS_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // ignore
       }
@@ -633,6 +753,10 @@ export function RajkotBusApp() {
                     lang={lang}
                     fromStop={fromStop}
                     toStop={toStop}
+                    timeMode={timeMode}
+                    customTime={customTime}
+                    onTimeModeChange={setTimeMode}
+                    onCustomTimeChange={setCustomTime}
                     selectedItineraryId={selectedItinerary?.id ?? null}
                     onFromChange={setFromStop}
                     onToChange={setToStop}
@@ -641,6 +765,9 @@ export function RajkotBusApp() {
                     onOpenStop={openStop}
                     recentPairs={recentPairs}
                     onRecordPair={recordPair}
+                    savedTrips={savedTrips}
+                    onSaveTrip={handleSaveTrip}
+                    onRemoveSavedTrip={handleRemoveSavedTrip}
                   />
                 </div>
               )}
