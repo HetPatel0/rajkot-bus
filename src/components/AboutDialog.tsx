@@ -80,7 +80,10 @@ export function AboutDialog({ open, onClose, meta }: AboutDialogProps) {
       />
 
       {/* Panel */}
-      <div className="animate-sheet-in relative z-10 w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-line bg-surface shadow-[0_20px_50px_-12px_rgba(0,0,0,0.28)]">
+      <div
+        data-lenis-prevent
+        className="animate-sheet-in relative z-10 w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-line bg-surface shadow-[0_20px_50px_-12px_rgba(0,0,0,0.28)]"
+      >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex items-center gap-2.5">

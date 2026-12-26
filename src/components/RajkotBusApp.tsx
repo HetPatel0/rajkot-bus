@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Lenis from "lenis";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   Github,
@@ -105,6 +106,10 @@ export function RajkotBusApp() {
   const [isOffline, setIsOffline] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("light");
+  const railRef = useRef<HTMLElement>(null);
+  const railContentRef = useRef<HTMLDivElement>(null);
+  const lenisRef = useRef<Lenis | null>(null);
+  const mapThemeApplyRef = useRef<((next: Theme) => void) | null>(null);
 
   // Sync theme state from initial DOM class (set by pre-hydration script)
   useEffect(() => {
@@ -112,10 +117,63 @@ export function RajkotBusApp() {
     setTheme(isDark ? "dark" : "light");
   }, []);
 
+  // Lenis smooth scroll: attaches to the left rail on desktop (lg:), window on mobile/tablet
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const mq = window.matchMedia("(min-width: 1024px)");
+    let lenis: Lenis | null = null;
+
+    const mountLenis = () => {
+      lenis?.destroy();
+      lenis = null;
+
+      if (mq.matches && railRef.current && railContentRef.current) {
+        lenis = new Lenis({
+          wrapper: railRef.current,
+          content: railContentRef.current,
+          lerp: 0.14,
+          smoothWheel: true,
+          syncTouch: false,
+          autoRaf: true,
+        });
+      } else if (!mq.matches) {
+        lenis = new Lenis({
+          lerp: 0.14,
+          smoothWheel: true,
+          syncTouch: false,
+          autoRaf: true,
+        });
+      }
+      lenisRef.current = lenis;
+    };
+
+    mountLenis();
+    mq.addEventListener("change", mountLenis);
+
+    return () => {
+      mq.removeEventListener("change", mountLenis);
+      lenis?.destroy();
+      lenisRef.current = null;
+    };
+  }, []);
+
+  // Scroll smoothly to top when switching top-level views
+  useEffect(() => {
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(0, { immediate: true });
+    } else if (railRef.current) {
+      railRef.current.scrollTop = 0;
+    }
+  }, [tab]);
+
   const handleToggleTheme = useCallback(
     (next: Theme, origin?: { x: number; y: number }) => {
       const apply = () => {
         document.documentElement.classList.toggle("dark", next === "dark");
+        // Immediately recolor the live WebGL map BEFORE View Transition takes the "new" snapshot
+        mapThemeApplyRef.current?.(next);
         setTheme(next);
         try {
           localStorage.setItem(THEME_STORAGE_KEY, next);
@@ -150,8 +208,8 @@ export function RajkotBusApp() {
                 ],
               },
               {
-                duration: 460,
-                easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+                duration: 340,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
                 pseudoElement: "::view-transition-new(root)",
               }
             );
@@ -166,7 +224,7 @@ export function RajkotBusApp() {
         apply();
         window.setTimeout(() => {
           document.documentElement.classList.remove("theme-transition");
-        }, 300);
+        }, 260);
       } else {
         apply();
       }
@@ -522,10 +580,12 @@ export function RajkotBusApp() {
       <div className="flex flex-1 min-h-0">
         {/* Left rail (Plan / Stops / Routes) */}
         <main
+          ref={railRef}
           className={`flex flex-col w-full bg-surface lg:border-r lg:border-line lg:overflow-y-auto pb-16 md:pb-0 ${
             tab === "map" ? "lg:w-[400px] xl:w-[432px] lg:shrink-0" : "lg:w-[400px] xl:w-[432px] lg:shrink-0"
           }`}
         >
+          <div ref={railContentRef} className="flex min-h-full flex-col">
           {error ? (
             <div className="p-6 text-center text-[13px] text-red-700">{error}</div>
           ) : !dataset ? (
@@ -596,6 +656,7 @@ export function RajkotBusApp() {
                     dataset={dataset}
                     selection={mapSelection}
                     theme={theme}
+                    themeApplyRef={mapThemeApplyRef}
                     onSelectStop={(s) => openStop(s.idx)}
                   />
                   {mapCaption && (
@@ -661,6 +722,7 @@ export function RajkotBusApp() {
               </div>
             </footer>
           )}
+          </div>
         </main>
 
         {/* Right persistent vector map on desktop — mounts immediately in parallel with transit-data.json */}
@@ -669,6 +731,7 @@ export function RajkotBusApp() {
             dataset={dataset}
             selection={mapSelection}
             theme={theme}
+            themeApplyRef={mapThemeApplyRef}
             onSelectStop={(s) => openStop(s.idx)}
           />
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">

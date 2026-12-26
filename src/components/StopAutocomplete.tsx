@@ -173,6 +173,7 @@ export function StopAutocomplete({
           ref={listboxRef}
           id={listboxId}
           role="listbox"
+          data-lenis-prevent
           className="absolute left-0 right-0 z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.22)]"
         >
           {suggestions.length === 0 ? (

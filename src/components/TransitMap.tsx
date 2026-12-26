@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { Layers } from "lucide-react";
 import positronStyleBase from "@/lib/map-styles/positron.json";
-import darkStyleBase from "@/lib/map-styles/dark.json";
+import { applyMinimalMapTheme, applyOverlayTheme } from "@/lib/map-theme";
 
 if (typeof window !== "undefined") {
   maplibregl.setWorkerUrl(
@@ -54,8 +54,8 @@ function getCachedTileUrl(): string | null {
   }
 }
 
-function getInlineMinimalStyle(theme: "light" | "dark", tileUrlOverride?: string | null): maplibregl.StyleSpecification {
-  const base = (theme === "dark" ? darkStyleBase : positronStyleBase) as unknown as maplibregl.StyleSpecification;
+function getInlineMinimalStyle(tileUrlOverride?: string | null): maplibregl.StyleSpecification {
+  const base = positronStyleBase as unknown as maplibregl.StyleSpecification;
   const cachedUrl = tileUrlOverride ?? (typeof window !== "undefined" ? getCachedTileUrl() : null);
   if (!cachedUrl) return base;
   const openmaptiles = base.sources.openmaptiles as maplibregl.VectorSourceSpecification;
@@ -117,6 +117,8 @@ interface TransitMapProps {
   onSelectStop?: (stop: Stop) => void;
   className?: string;
   theme?: "light" | "dark";
+  /** Registers an instant synchronous theme-paint handler so View Transitions capture the new map frame atomically. */
+  themeApplyRef?: React.MutableRefObject<((next: "light" | "dark") => void) | null>;
 }
 
 type GeoJsonFeature = {
@@ -177,6 +179,7 @@ export function TransitMap({
   onSelectStop,
   className = "h-full w-full",
   theme = "light",
+  themeApplyRef,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -188,7 +191,8 @@ export function TransitMap({
   datasetRef.current = dataset;
   const themeRef = useRef(theme);
   themeRef.current = theme;
-  const appliedStyleKeyRef = useRef<string>("");
+  const appliedStyleModeRef = useRef<MapStyleKey>("positron");
+  const appliedDetailedThemeRef = useRef<"light" | "dark" | null>(null);
   const hadSelectionRef = useRef(false);
   const selfHealedTileRef = useRef(false);
   const allStopsGeoRef = useRef<GeoJsonCollection>(EMPTY_FC);
@@ -327,13 +331,14 @@ export function TransitMap({
     const initialTheme: "light" | "dark" =
       document.documentElement.classList.contains("dark") ? "dark" : themeRef.current;
     themeRef.current = initialTheme;
-    appliedStyleKeyRef.current = `${initialTheme}:positron`;
+    appliedStyleModeRef.current = "positron";
+    appliedDetailedThemeRef.current = null;
 
     let map: maplibregl.Map;
     try {
       map = new maplibregl.Map({
         container: containerRef.current,
-        style: getInlineMinimalStyle(initialTheme),
+        style: getInlineMinimalStyle(),
         center: RAJKOT_CENTER,
         zoom: 12.1,
         minZoom: 9.5,
@@ -395,6 +400,11 @@ export function TransitMap({
 
     map.on("style.load", () => {
       installLayers(map);
+      if (appliedStyleModeRef.current === "positron") {
+        applyMinimalMapTheme(map, themeRef.current);
+      } else {
+        applyOverlayTheme(map, themeRef.current);
+      }
       setMapReady(true);
     });
 
@@ -406,7 +416,7 @@ export function TransitMap({
         refreshOfmTileUrl(true).then((latest) => {
           if (latest && mapRef.current) {
             setMapReady(false);
-            mapRef.current.setStyle(getInlineMinimalStyle(themeRef.current, latest));
+            mapRef.current.setStyle(getInlineMinimalStyle(latest));
           }
         });
       }
@@ -452,20 +462,49 @@ export function TransitMap({
     src?.setData(allStopsGeoRef.current);
   }, [dataset, mapReady]);
 
-  // Switch between inline Minimal (Positron/Dark) and remote Detailed (Liberty/Fiord)
+  // Register synchronous theme-paint handler for atomic View Transition snapshots
+  useEffect(() => {
+    if (!themeApplyRef) return;
+    themeApplyRef.current = (next: "light" | "dark") => {
+      const map = mapRef.current;
+      themeRef.current = next;
+      if (!map || appliedStyleModeRef.current !== "positron") return;
+      applyMinimalMapTheme(map, next);
+      map.triggerRepaint();
+    };
+    return () => {
+      themeApplyRef.current = null;
+    };
+  }, [themeApplyRef]);
+
+  // Instant zero-reload paint swap for theme toggles in Minimal mode;
+  // only call setStyle when switching Minimal <-> Detailed (or Detailed light <-> dark).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const nextKey = `${theme}:${styleKey}`;
-    if (!appliedStyleKeyRef.current || appliedStyleKeyRef.current === nextKey) return;
-    appliedStyleKeyRef.current = nextKey;
-    setMapReady(false);
+
     if (styleKey === "positron") {
-      map.setStyle(getInlineMinimalStyle(theme));
-    } else {
+      if (appliedStyleModeRef.current !== "positron") {
+        appliedStyleModeRef.current = "positron";
+        appliedDetailedThemeRef.current = null;
+        setMapReady(false);
+        map.setStyle(getInlineMinimalStyle());
+        return;
+      }
+      if (mapReady) {
+        applyMinimalMapTheme(map, theme);
+      }
+      return;
+    }
+
+    // Detailed mode uses remote Liberty/Fiord styles
+    if (appliedStyleModeRef.current !== "liberty" || appliedDetailedThemeRef.current !== theme) {
+      appliedStyleModeRef.current = "liberty";
+      appliedDetailedThemeRef.current = theme;
+      setMapReady(false);
       map.setStyle(DETAILED_STYLE_URLS[theme]);
     }
-  }, [styleKey, theme]);
+  }, [styleKey, theme, mapReady]);
 
   // Render active selection (stop / route / itinerary) + async OSRM road snapping
   useEffect(() => {
