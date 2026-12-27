@@ -314,3 +314,33 @@ html.lenis body {
   background-image: radial-gradient(circle, var(--map-dot) 1px, transparent 1px);
   background-size: 20px 20px;
 }
+
+/* Clean monochrome offline printable route timetable card */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  [data-print-shell],
+  [data-print-rail] {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  .print-timetable-card {
+    display: block !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

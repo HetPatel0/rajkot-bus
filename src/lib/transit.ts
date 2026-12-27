@@ -77,8 +77,29 @@ export interface TransitDataset {
   stopPatterns: Array<Array<{ p: number; pos: number }>>;
   /** Map from lowercased stop name -> all platform stop indices */
   stopsByName: Map<string, number[]>;
+  /** Map from normalized stop name -> canonical (highest-trip) stop */
+  stopsByNorm: Map<string, Stop>;
   /** Stops sorted by daily trip count descending */
   popularStops: Stop[];
+}
+
+export interface PreparedQuery {
+  rawLower: string;
+  norm: string;
+  folded: string;
+  tokens: string[];
+}
+
+export interface JourneyServiceBounds {
+  firstDepMin: number;
+  lastDepMin: number;
+  isTransferOnly: boolean;
+}
+
+export interface StopRouteEntry {
+  route: RouteInfo;
+  direction: number;
+  pattern: Pattern;
 }
 
 export interface Departure {
@@ -257,6 +278,13 @@ export function hydrateDataset(raw: RawPayload): TransitDataset {
 
   const popularStops = [...stops].sort((a, b) => b.trips - a.trips);
 
+  const stopsByNorm = new Map<string, Stop>();
+  for (const s of popularStops) {
+    if (!stopsByNorm.has(s.norm)) {
+      stopsByNorm.set(s.norm, s);
+    }
+  }
+
   return {
     meta: raw.meta,
     stops,
@@ -264,20 +292,21 @@ export function hydrateDataset(raw: RawPayload): TransitDataset {
     patterns: raw.patterns,
     stopPatterns,
     stopsByName,
+    stopsByNorm,
     popularStops,
   };
 }
 
+const IST_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
 /** Return current minutes since midnight in Asia/Kolkata (IST). */
 export function getIstNowMinutes(): number {
-  const now = new Date();
-  const fmt = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  const parts = fmt.formatToParts(now);
+  const parts = IST_TIME_FORMATTER.formatToParts(new Date());
   const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
   const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
   return hour * 60 + minute;
@@ -396,12 +425,8 @@ export function resolveStopParam(ds: TransitDataset, rawValue: string): Stop | n
 
   const norm = normalizeText(trimmed);
   if (norm) {
-    const exactIdxs = ds.stopsByName.get(norm);
-    if (exactIdxs?.length) {
-      return exactIdxs
-        .map((i) => ds.stops[i])
-        .sort((a, b) => b.trips - a.trips)[0];
-    }
+    const canonical = ds.stopsByNorm.get(norm);
+    if (canonical) return canonical;
   }
 
   const folded = foldSpelling(norm);
@@ -434,12 +459,26 @@ export function expandStopGroup(ds: TransitDataset, stopIdx: number, radiusMeter
   return Array.from(group);
 }
 
-/** Score a stop against a user query (0 = no match, higher = better match). */
-export function scoreStopMatch(stop: Stop, query: string): number {
-  const rawQ = query.trim().toLowerCase();
+/** Precompute normalized, spelling-folded, and tokenized query fields once per keystroke. */
+export function prepareSearchQuery(query: string): PreparedQuery {
+  const rawLower = query.trim().toLowerCase();
+  if (!rawLower) {
+    return { rawLower: "", norm: "", folded: "", tokens: [] };
+  }
+  const norm = normalizeText(query);
+  const folded = foldSpelling(norm);
+  return {
+    rawLower,
+    norm,
+    folded,
+    tokens: norm ? norm.split(" ") : [],
+  };
+}
+
+/** Score a stop against a precomputed query (0 = no match, higher = better match). */
+export function scoreStopMatchPrepared(stop: Stop, pq: PreparedQuery): number {
+  const { rawLower: rawQ, norm: q, folded: qFolded } = pq;
   if (!rawQ) return 100;
-  const q = normalizeText(query);
-  const qFolded = foldSpelling(q);
   const nameGuLower = stop.nameGu.toLowerCase();
 
   if (q.length > 0 && stop.aliases.some((a) => a === q || a === qFolded)) {
@@ -488,12 +527,15 @@ export function scoreStopMatch(stop: Stop, query: string): number {
   return 0;
 }
 
-/** Check whether a route matches a query across English, Gujarati, spelling variants, and aliases. */
-export function matchesRouteQuery(route: RouteInfo, query: string): boolean {
-  const rawQ = query.trim().toLowerCase();
+/** Score a stop against a user query (0 = no match, higher = better match). */
+export function scoreStopMatch(stop: Stop, query: string): number {
+  return scoreStopMatchPrepared(stop, prepareSearchQuery(query));
+}
+
+/** Check whether a route matches a precomputed query. */
+export function matchesRouteQueryPrepared(route: RouteInfo, pq: PreparedQuery): boolean {
+  const { rawLower: rawQ, norm: q, folded: qFolded } = pq;
   if (!rawQ) return true;
-  const q = normalizeText(query);
-  const qFolded = foldSpelling(q);
 
   if (q.length > 0 && route.norm.includes(q)) return true;
   if (qFolded.length > 0 && route.folded.includes(qFolded)) return true;
@@ -507,12 +549,17 @@ export function matchesRouteQuery(route: RouteInfo, query: string): boolean {
   return false;
 }
 
+/** Check whether a route matches a query across English, Gujarati, spelling variants, and aliases. */
+export function matchesRouteQuery(route: RouteInfo, query: string): boolean {
+  return matchesRouteQueryPrepared(route, prepareSearchQuery(query));
+}
+
 /** Deduplicated stop list for autocomplete/search (ranked across prefix, alias, spelling, and typo fallback). */
 export function searchStops(ds: TransitDataset, query: string, limit = 12): Stop[] {
-  const rawQ = query.trim();
+  const pq = prepareSearchQuery(query);
   const seen = new Set<string>();
 
-  if (!rawQ) {
+  if (!pq.rawLower) {
     const top: Stop[] = [];
     for (const s of ds.popularStops) {
       if (seen.has(s.norm)) continue;
@@ -526,7 +573,7 @@ export function searchStops(ds: TransitDataset, query: string, limit = 12): Stop
   const scored: Array<{ stop: Stop; score: number }> = [];
   for (const s of ds.popularStops) {
     if (seen.has(s.norm)) continue;
-    const score = scoreStopMatch(s, rawQ);
+    const score = scoreStopMatchPrepared(s, pq);
     if (score === 0) continue;
     seen.add(s.norm);
     scored.push({ stop: s, score });
@@ -1938,6 +1985,46 @@ export function planJourneysArriveBy(
       nowMin,
       routeAllowed
     );
+    // Step backward across earlier destination arrivals if the latest trip misses a low-frequency leg 1/2 window.
+    if (combined.length === 0) {
+      const arrivalTimes = new Set<number>();
+      for (const dIdx of toGroup) {
+        const walkToMin = walkToMap.get(dIdx)?.minutes ?? 0;
+        const maxArr = arriveByMin - walkToMin;
+        for (const { p: p3Idx, pos: to3Pos } of ds.stopPatterns[dIdx] ?? []) {
+          if (to3Pos === 0) continue;
+          const pat3 = ds.patterns[p3Idx];
+          if (!routeAllowed(ds.routes[pat3.r])) continue;
+          const off = pat3.o[to3Pos];
+          for (const t0 of pat3.t) {
+            const arr = t0 + off;
+            if (arr < maxArr) arrivalTimes.add(arr + walkToMin);
+          }
+        }
+      }
+      const sortedArrs = Array.from(arrivalTimes).sort((a, b) => b - a);
+      let lastChecked = arriveByMin;
+      let attempts = 0;
+      for (const candArr of sortedArrs) {
+        if (candArr >= lastChecked - 5) continue;
+        lastChecked = candArr;
+        attempts++;
+        combined = collectTwoTransferArriveBy(
+          ds,
+          fromGroup,
+          toGroup,
+          fromSet,
+          toSet,
+          walkFromMap,
+          walkToMap,
+          directDist,
+          candArr,
+          nowMin,
+          routeAllowed
+        );
+        if (combined.length > 0 || attempts >= 8) break;
+      }
+    }
   }
 
   if (sort === "fewest_stops") {
@@ -1962,16 +2049,14 @@ export function planJourneysArriveBy(
 }
 
 /**
- * Compute first and last scheduled departures for a journey pair so the UI can
- * warn riders when the last bus is leaving soon or service has ended for today.
+ * Compute static first and last scheduled departures for a journey pair (independent of `nowMin`).
+ * Cache/memoize this on `(dataset, fromStopIdx, toStopIdx)` so 30s clock ticks don't re-search.
  */
-export function getJourneyServiceWindow(
+export function getJourneyServiceBounds(
   ds: TransitDataset,
   fromStopIdx: number,
-  toStopIdx: number,
-  nowMin: number,
-  lastBusWarnMin = 45
-): JourneyServiceWindow | null {
+  toStopIdx: number
+): JourneyServiceBounds | null {
   const groups = resolvePlanGroups(ds, fromStopIdx, toStopIdx);
   if (!groups) return null;
   const { fromGroup, toGroup } = groups;
@@ -1997,33 +2082,80 @@ export function getJourneyServiceWindow(
     }
   }
 
-  // Fallback to 1-transfer bounds when no direct route exists
+  // Fallback to 1-/2-transfer bounds when no direct route exists
   if (firstDepMin === Infinity) {
     const earliest = planJourneys(ds, fromStopIdx, toStopIdx, 0, 1);
-    const latest = planJourneysArriveBy(ds, fromStopIdx, toStopIdx, 1440 + 300, 1, 0);
-    if (earliest.length === 0 || latest.length === 0) return null;
+    if (earliest.length === 0) return null;
     firstDepMin = earliest[0].depMin;
-    lastDepMin = latest[0].depMin;
+    const latest = planJourneysArriveBy(ds, fromStopIdx, toStopIdx, 1440 + 300, 1, 0);
+    if (latest.length > 0) {
+      lastDepMin = latest[0].depMin;
+    } else {
+      // Final safety net for sparse 2-transfer chains missed by backward pruning
+      let lastFound = earliest[0].depMin;
+      for (let step = 0; step < 6; step++) {
+        const next = planJourneys(ds, fromStopIdx, toStopIdx, lastFound + 1, 1);
+        if (!next.length || next[0].nextDay || next[0].depMin <= lastFound) break;
+        lastFound = next[0].depMin;
+      }
+      lastDepMin = lastFound;
+    }
     isTransferOnly = true;
   }
 
-  const lastBusInMin = lastDepMin - nowMin;
   return {
     firstDepMin,
     lastDepMin,
-    lastBusInMin,
-    serviceEndedToday: lastBusInMin < 0,
-    isLastBusSoon: lastBusInMin >= 0 && lastBusInMin <= lastBusWarnMin,
-    beforeFirstBus: nowMin < firstDepMin,
     isTransferOnly,
   };
 }
 
-/** Estimate typical headway in minutes for a route across all patterns in direction 0. */
-export function estimateHeadway(ds: TransitDataset, route: RouteInfo): number | null {
+/** Combine static journey service bounds with the current/reference minute. */
+export function computeJourneyServiceWindow(
+  bounds: JourneyServiceBounds | null,
+  nowMin: number,
+  lastBusWarnMin = 45
+): JourneyServiceWindow | null {
+  if (!bounds) return null;
+  const lastBusInMin = bounds.lastDepMin - nowMin;
+  return {
+    firstDepMin: bounds.firstDepMin,
+    lastDepMin: bounds.lastDepMin,
+    lastBusInMin,
+    serviceEndedToday: lastBusInMin < 0,
+    isLastBusSoon: lastBusInMin >= 0 && lastBusInMin <= lastBusWarnMin,
+    beforeFirstBus: nowMin < bounds.firstDepMin,
+    isTransferOnly: bounds.isTransferOnly,
+  };
+}
+
+/**
+ * Compute first and last scheduled departures for a journey pair so the UI can
+ * warn riders when the last bus is leaving soon or service has ended for today.
+ */
+export function getJourneyServiceWindow(
+  ds: TransitDataset,
+  fromStopIdx: number,
+  toStopIdx: number,
+  nowMin: number,
+  lastBusWarnMin = 45
+): JourneyServiceWindow | null {
+  return computeJourneyServiceWindow(
+    getJourneyServiceBounds(ds, fromStopIdx, toStopIdx),
+    nowMin,
+    lastBusWarnMin
+  );
+}
+
+/** Estimate typical headway in minutes for a route across all patterns in the selected direction. */
+export function estimateHeadway(
+  ds: TransitDataset,
+  route: RouteInfo,
+  direction = 0
+): number | null {
   const dirPatterns = route.patterns
     .map((pi) => ds.patterns[pi])
-    .filter((p) => p.d === 0);
+    .filter((p) => p.d === direction);
   const pool = dirPatterns.length ? dirPatterns : route.patterns.map((pi) => ds.patterns[pi]);
   const times = pool.flatMap((p) => p.t).sort((a, b) => a - b);
   if (times.length < 3) return null;
@@ -2035,6 +2167,36 @@ export function estimateHeadway(ds: TransitDataset, route: RouteInfo): number | 
   if (!diffs.length) return null;
   diffs.sort((a, b) => a - b);
   return diffs[Math.floor(diffs.length / 2)];
+}
+
+/** Return unique routes serving a stop (across same-name platforms), with each route's longest pattern. */
+export function getRoutesThroughStop(ds: TransitDataset, stopIdx: number): StopRouteEntry[] {
+  const group = expandStopGroup(ds, stopIdx, 0);
+  const bestByRoute = new Map<number, StopRouteEntry>();
+
+  for (const sIdx of group) {
+    for (const { p: pIdx } of ds.stopPatterns[sIdx] ?? []) {
+      const pat = ds.patterns[pIdx];
+      const route = ds.routes[pat.r];
+      const prev = bestByRoute.get(route.idx);
+      if (
+        !prev ||
+        pat.s.length > prev.pattern.s.length ||
+        (pat.s.length === prev.pattern.s.length && pat.t.length > prev.pattern.t.length)
+      ) {
+        bestByRoute.set(route.idx, {
+          route,
+          direction: pat.d,
+          pattern: pat,
+        });
+      }
+    }
+  }
+
+  return Array.from(bestByRoute.values()).sort((a, b) => {
+    if (a.route.type !== b.route.type) return a.route.type === "BRTS" ? -1 : 1;
+    return b.route.trips - a.route.trips || a.route.short.localeCompare(b.route.short);
+  });
 }
 
 /** Get the representative (longest) pattern for a route & direction. */

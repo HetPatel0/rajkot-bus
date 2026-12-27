@@ -30,16 +30,16 @@ A simple list of feature ideas to make **Rajkot Bus** more useful for everyday R
 - [x] **Walking to a nearby stop** — Suggests *"walk 4 min to X, catch bus Y"* for stops within ~350 m (with dashed walk legs on the map), plus filters for **Direct only**, **Fewest stops**, and **BRTS only**.
 - [x] **2-transfer trips (when needed)** — Strict fallback for 2-transfer rides (3-leg timeline, transfer wait & map pins) when no direct or 1-transfer option exists, covering far corners of Rajkot.
 - [x] **Last bus / first bus warning** — Highlight *"Last bus tonight in 18 min"* or *"No more buses today — first bus tomorrow at 6:00 AM"* so riders don't get stranded.
-- [ ] **Offline printable timetable card** — Download or print a clean single-route timetable image/PDF for seniors or low-network areas.
+- [x] **Offline printable timetable card** — Download or print a clean single-route timetable PDF via `@media print` (hourly departure matrix + ordered stop list) for seniors or low-network areas.
 - [x] **Stop nicknames & spelling help** — Match common local spellings and shortcuts in fuzzy search (e.g. `kalawad`, `bus stand`, `uni`, `railway`, `150 ft`, `gondal`).
 
 ---
 
 ## Nice-to-Have Polish
 
-- [ ] **Bus departure reminder** — Optional *"Remind me 10 min before"* local notification while the app/PWA is open (no server required).
+- [x] **Bus departure reminder** — Optional local departure notification (*"Remind 10m before"*, scaling down for closer buses) while the app/PWA is open, with in-app toast fallback.
 - [ ] **Estimated fare guide** — Show an approximate RMTS / BRTS ticket price range based on distance or stop count, clearly marked as an estimate since official fares aren't in the GTFS feed.
-- [x] **Route map overview** — Added a **BRTS corridor** toggle (`B1` + `B2`, 49 stops) on the map with clickable stops; showing all routes passing through a single stop remains optional.
+- [x] **Route map overview** — Added both a **BRTS corridor** toggle (`B1` + `B2`, 49 stops) and a **"routes through stop"** map overlay showing all RMTS/BRTS lines serving a selected stop.
 - [x] **Install app prompt & better offline experience** — Added a subtle, dismissible *"Add to Home Screen"* tip for Android/iOS, full app-shell + chunk precaching in `sw.js`, PNG manifest icons, and smoother offline notices.
 - [x] **Custom anonymous stats (Vercel Analytics)** — Added debounced, deduped anonymous events (`trip_search`, `trip_no_results`, `route_view`, `stop_view`) with no coordinates or PII, safely no-oping if blocked or offline.
 

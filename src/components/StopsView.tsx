@@ -3,16 +3,24 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
+  Bell,
+  BellRing,
   ChevronRight,
   Clock,
   LocateFixed,
   Map as MapIcon,
   Navigation,
+  Route as RouteIcon,
   Search,
   Star,
 } from "lucide-react";
 import { trackStopView } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
+import {
+  buildReminderId,
+  computeReminderLeadMin,
+  type BusReminder,
+} from "@/lib/reminders";
 import {
   buildAbsoluteUrl,
   buildSearchString,
@@ -24,9 +32,11 @@ import {
   formatCountdown,
   formatDistance,
   formatMinutes,
+  getRoutesThroughStop,
   getStopDepartures,
   haversineMeters,
-  scoreStopMatch,
+  prepareSearchQuery,
+  scoreStopMatchPrepared,
   type GeoStatus,
   type Stop,
   type TransitDataset,
@@ -44,6 +54,8 @@ interface StopsViewProps {
   favorites: number[];
   onToggleFavorite: (stopIdx: number) => void;
   onOpenStopOnMap: (stopIdx: number) => void;
+  onOpenStopRoutesOnMap: (stopIdx: number) => void;
+  showingStopRoutes: boolean;
   onPlanFrom: (stop: Stop) => void;
   onPlanTo: (stop: Stop) => void;
   onOpenRoute: (routeIdx: number, direction: number) => void;
@@ -51,6 +63,16 @@ interface StopsViewProps {
   geoStatus: GeoStatus;
   locating: boolean;
   onRequestLocation: () => void;
+  reminders: BusReminder[];
+  onToggleReminder: (args: {
+    routeShort: string;
+    routeType: "BRTS" | "RMTS";
+    stopIdx: number;
+    stopName: string;
+    headsign: string;
+    depMin: number;
+    waitMin: number;
+  }) => void;
 }
 
 export function StopsView({
@@ -62,6 +84,8 @@ export function StopsView({
   favorites,
   onToggleFavorite,
   onOpenStopOnMap,
+  onOpenStopRoutesOnMap,
+  showingStopRoutes,
   onPlanFrom,
   onPlanTo,
   onOpenRoute,
@@ -69,28 +93,35 @@ export function StopsView({
   geoStatus,
   locating,
   onRequestLocation,
+  reminders,
+  onToggleReminder,
 }: StopsViewProps) {
   const [query, setQuery] = useState("");
   const [depFilter, setDepFilter] = useState<"ALL" | "BRTS" | "RMTS">("ALL");
   const t = getMessages(lang).stops;
 
+  // Sort stops by distance only when dataset or userPos changes — never on search keystrokes
+  const stopsByDistance = useMemo(() => {
+    if (!userPos) return null;
+    return dataset.stops
+      .map((stop) => ({
+        stop,
+        dist: haversineMeters(userPos.lat, userPos.lon, stop.lat, stop.lon),
+      }))
+      .sort((a, b) => a.dist - b.dist);
+  }, [dataset, userPos]);
+
   const stopsList = useMemo(() => {
-    const hasQuery = query.trim().length > 0;
+    const pq = prepareSearchQuery(query);
+    const hasQuery = pq.rawLower.length > 0;
     const seen = new Set<string>();
     const scored: Array<{ stop: Stop; dist: number | null; score: number }> = [];
 
-    const source = userPos
-      ? dataset.stops
-          .map((stop) => ({
-            stop,
-            dist: haversineMeters(userPos.lat, userPos.lon, stop.lat, stop.lon),
-          }))
-          .sort((a, b) => a.dist - b.dist)
-      : dataset.popularStops.map((stop) => ({ stop, dist: null as number | null }));
+    const source = stopsByDistance ?? dataset.popularStops.map((stop) => ({ stop, dist: null as number | null }));
 
     for (const item of source) {
       if (seen.has(item.stop.norm)) continue;
-      const score = hasQuery ? scoreStopMatch(item.stop, query) : 100;
+      const score = hasQuery ? scoreStopMatchPrepared(item.stop, pq) : 100;
       if (score === 0) continue;
       seen.add(item.stop.norm);
       scored.push({ ...item, score });
@@ -106,13 +137,23 @@ export function StopsView({
     }
 
     return scored.slice(0, 60).map(({ stop, dist }) => ({ stop, dist }));
-  }, [dataset, query, userPos]);
+  }, [dataset, stopsByDistance, query]);
 
   const activeStop = selectedStopIdx !== null ? dataset.stops[selectedStopIdx] : null;
   useEffect(() => {
     if (!activeStop) return;
     trackStopView({ name: activeStop.name });
   }, [activeStop]);
+
+  const stopRoutes = useMemo(() => {
+    if (!activeStop) return [];
+    return getRoutesThroughStop(dataset, activeStop.idx);
+  }, [dataset, activeStop]);
+
+  const reminderIds = useMemo(
+    () => new Set(reminders.map((r) => r.id)),
+    [reminders]
+  );
 
   const departures = useMemo(() => {
     if (!activeStop) return [];
@@ -230,6 +271,21 @@ export function StopsView({
             >
               {t.toHere}
             </button>
+            {stopRoutes.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={showingStopRoutes}
+                onClick={() => onOpenStopRoutesOnMap(activeStop.idx)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition ${
+                  showingStopRoutes
+                    ? "border-brts bg-brts text-white"
+                    : "border-line bg-surface text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                }`}
+              >
+                <RouteIcon className={`h-3 w-3 ${showingStopRoutes ? "text-white" : "text-brts-text"}`} />
+                {t.routesOnMap(stopRoutes.length)}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenStopOnMap(activeStop.idx)}
@@ -239,6 +295,26 @@ export function StopsView({
               {t.map}
             </button>
           </div>
+
+          {stopRoutes.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1">
+              {stopRoutes.slice(0, 10).map((entry) => (
+                <button
+                  key={entry.route.idx}
+                  type="button"
+                  onClick={() => onOpenRoute(entry.route.idx, entry.direction)}
+                  className="transition hover:opacity-80"
+                >
+                  <RouteBadge short={entry.route.short} type={entry.route.type} size="sm" />
+                </button>
+              ))}
+              {stopRoutes.length > 10 && (
+                <span className="px-1 font-mono text-[10.5px] tabular-nums text-faint">
+                  +{stopRoutes.length - 10}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Hairline underline filter bar */}
@@ -286,38 +362,90 @@ export function StopsView({
               {t.noDepartures(depFilter)}
             </p>
           ) : (
-            departures.map((d, i) => (
-              <button
-                key={`${d.route.idx}-${d.direction}-${d.depMin}-${i}`}
-                type="button"
-                onClick={() => onOpenRoute(d.routeIdx, d.direction)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-subtle/60 sm:px-5"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <RouteBadge short={d.route.short} type={d.route.type} />
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-ink">
-                      {localizeStopName(d.headsign, lang)}
-                    </div>
-                    <div className="text-[11.5px] text-muted tabular-nums">
-                      {t.stopsLeft(d.stopsRemaining)}
-                    </div>
-                  </div>
-                </div>
-                <div className="shrink-0 text-right tabular-nums">
-                  <div
-                    className={`text-[13.5px] font-semibold ${
-                      d.nextDay ? "text-amber-ink" : d.waitMin <= 10 ? "text-brts-text" : "text-ink"
-                    }`}
+            departures.map((d, i) => {
+              const remId = buildReminderId(d.route.short, activeStop.idx, d.depMin);
+              const isReminded = reminderIds.has(remId);
+              const leadMin = !d.nextDay ? computeReminderLeadMin(d.waitMin) : null;
+              const canRemind = !d.nextDay && (isReminded || leadMin !== null);
+              return (
+                <div
+                  key={`${d.route.idx}-${d.direction}-${d.depMin}-${i}`}
+                  className="flex items-center justify-between gap-2 px-4 py-2.5 transition hover:bg-surface-subtle/60 sm:px-5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenRoute(d.routeIdx, d.direction)}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 py-0.5 text-left"
                   >
-                    {d.nextDay ? t.tomorrow : formatCountdown(d.waitMin, lang)}
-                  </div>
-                  <div className="font-mono text-[11px] text-faint">
-                    {formatMinutes(d.depMin)}
-                  </div>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <RouteBadge short={d.route.short} type={d.route.type} />
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-medium text-ink">
+                          {localizeStopName(d.headsign, lang)}
+                        </div>
+                        <div className="text-[11.5px] text-muted tabular-nums">
+                          {t.stopsLeft(d.stopsRemaining)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <div
+                        className={`text-[13.5px] font-semibold ${
+                          d.nextDay
+                            ? "text-amber-ink"
+                            : d.waitMin <= 10
+                            ? "text-brts-text"
+                            : "text-ink"
+                        }`}
+                      >
+                        {d.nextDay ? t.tomorrow : formatCountdown(d.waitMin, lang)}
+                      </div>
+                      <div className="font-mono text-[11px] text-faint">
+                        {formatMinutes(d.depMin)}
+                      </div>
+                    </div>
+                  </button>
+                  {canRemind && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onToggleReminder({
+                          routeShort: d.route.short,
+                          routeType: d.route.type,
+                          stopIdx: activeStop.idx,
+                          stopName: activeStop.name,
+                          headsign: d.headsign,
+                          depMin: d.depMin,
+                          waitMin: d.waitMin,
+                        })
+                      }
+                      aria-pressed={isReminded}
+                      aria-label={
+                        isReminded
+                          ? t.cancelReminderAria(d.route.short)
+                          : t.remindAria(d.route.short, leadMin!)
+                      }
+                      title={
+                        isReminded
+                          ? t.cancelReminderAria(d.route.short)
+                          : t.remindAria(d.route.short, leadMin!)
+                      }
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition ${
+                        isReminded
+                          ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
+                          : "border-transparent text-faint hover:border-line hover:bg-surface hover:text-ink"
+                      }`}
+                    >
+                      {isReminded ? (
+                        <BellRing className="h-3.5 w-3.5" strokeWidth={1.9} />
+                      ) : (
+                        <Bell className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      )}
+                    </button>
+                  )}
                 </div>
-              </button>
-            ))
+              );
+            })
           )}
         </div>
       </div>

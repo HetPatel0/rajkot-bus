@@ -96,6 +96,9 @@ export interface Messages {
     beforeFirstBus: (firstTime: string) => string;
     stopsCount: (count: number) => string;
     viewOnMap: string;
+    remindBefore: (min: number) => string;
+    reminderSet: (time: string) => string;
+    reminderCancelAria: string;
     filterAll: string;
     filterDirect: string;
     filterBrts: string;
@@ -132,17 +135,29 @@ export interface Messages {
     fromHere: string;
     toHere: string;
     map: string;
+    routesOnMap: (count: number) => string;
+    routesServing: (count: number) => string;
     all: string;
     noDepartures: (filter: "ALL" | "BRTS" | "RMTS") => string;
     serviceEnded: (firstTime: string) => string;
     stopsLeft: (count: number) => string;
     tomorrow: string;
+    remindAria: (route: string, min: number) => string;
+    cancelReminderAria: (route: string) => string;
     noMatch: (query: string) => string;
   };
   routes: {
     title: string;
     back: string;
     map: string;
+    print: string;
+    printAria: string;
+    printTitle: string;
+    printDeparturesHeading: string;
+    printStopsHeading: string;
+    printFooterNote: string;
+    printHourLabel: string;
+    printTimesLabel: string;
     searchPlaceholder: string;
     searchAria: string;
     all: string;
@@ -189,6 +204,17 @@ export interface Messages {
     brtsCorridorAria: string;
     brtsCorridorTitle: string;
     brtsCorridorCaption: (stops: number) => string;
+    stopRoutesCaption: (stopName: string, count: number) => string;
+    stopRoutesLegend: (count: number) => string;
+  };
+  reminders: {
+    noteInApp: string;
+    noteBlocked: string;
+    setBanner: (route: string, min: number, time: string) => string;
+    firedTitle: (route: string) => string;
+    firedBody: (stopName: string, min: number, depTime: string) => string;
+    dismissAria: string;
+    viewStop: string;
   };
   install: {
     title: string;
@@ -320,6 +346,9 @@ const en: Messages = {
     beforeFirstBus: (firstTime) => `First bus today at ${firstTime}`,
     stopsCount: (count) => `${count} stop${count === 1 ? "" : "s"}`,
     viewOnMap: "View route on map",
+    remindBefore: (min) => `Remind ${min}m before`,
+    reminderSet: (time) => `Reminder set · ${time}`,
+    reminderCancelAria: "Cancel reminder",
     filterAll: "All",
     filterDirect: "Direct only",
     filterBrts: "BRTS only",
@@ -356,18 +385,30 @@ const en: Messages = {
     fromHere: "From here",
     toHere: "To here",
     map: "Map",
+    routesOnMap: (count) => `${count} route${count === 1 ? "" : "s"} on map`,
+    routesServing: (count) => `${count} route${count === 1 ? "" : "s"}`,
     all: "All",
     noDepartures: (filter) =>
       filter === "ALL" ? "No departures listed." : `No ${filter} departures listed.`,
     serviceEnded: (firstTime) => `No more buses today — first bus tomorrow at ${firstTime}`,
     stopsLeft: (count) => `${count} stop${count === 1 ? "" : "s"} left`,
     tomorrow: "Tomorrow",
+    remindAria: (route, min) => `Remind me ${min} minutes before ${route}`,
+    cancelReminderAria: (route) => `Cancel reminder for ${route}`,
     noMatch: (query) => `No stops match “${query}”.`,
   },
   routes: {
     title: "Routes",
     back: "Routes",
     map: "Map",
+    print: "Print",
+    printAria: "Print or save offline PDF timetable",
+    printTitle: "Print / Save PDF timetable",
+    printDeparturesHeading: "Scheduled departures from terminus",
+    printStopsHeading: "Ordered stop list",
+    printFooterNote: "Scheduled Rajkot RMTS/BRTS times · Save as PDF for offline reference",
+    printHourLabel: "Hour",
+    printTimesLabel: "Departures",
     searchPlaceholder: "Route or stop (e.g. B1, R83, Gondal)",
     searchAria: "Search routes",
     all: "All",
@@ -416,6 +457,20 @@ const en: Messages = {
     brtsCorridorAria: "Toggle full BRTS corridor map",
     brtsCorridorTitle: "Show full BRTS corridor (B1 & B2)",
     brtsCorridorCaption: (stops) => `BRTS corridor · B1 & B2 (${stops} stops)`,
+    stopRoutesCaption: (stopName, count) =>
+      `${stopName} · ${count} route${count === 1 ? "" : "s"}`,
+    stopRoutesLegend: (count) => `${count} serving route${count === 1 ? "" : "s"}`,
+  },
+  reminders: {
+    noteInApp: "Reminders fire while Rajkot Bus stays open.",
+    noteBlocked: "Notifications blocked — alert will appear inside the app while open.",
+    setBanner: (route, min, time) =>
+      `Reminder set for ${route} (${min}m before, at ${time}). Keep app open.`,
+    firedTitle: (route) => `Bus ${route} departing soon`,
+    firedBody: (stopName, min, depTime) =>
+      `Leaves ${stopName} in ~${min} min (${depTime}).`,
+    dismissAria: "Dismiss reminder notice",
+    viewStop: "View stop",
   },
   install: {
     title: "Install Rajkot Bus",
@@ -548,6 +603,9 @@ const gu: Messages = {
     beforeFirstBus: (firstTime) => `આજે પહેલી બસ ${firstTime} વાગ્યે`,
     stopsCount: (count) => `${count} સ્ટોપ`,
     viewOnMap: "નકશા પર રૂટ જુઓ",
+    remindBefore: (min) => `${min} મિ. પહેલાં યાદ અપાવો`,
+    reminderSet: (time) => `યાદ સેટ · ${time}`,
+    reminderCancelAria: "યાદ રદ કરો",
     filterAll: "બધા",
     filterDirect: "ફક્ત સીધી",
     filterBrts: "ફક્ત BRTS",
@@ -584,6 +642,8 @@ const gu: Messages = {
     fromHere: "અહીંથી",
     toHere: "અહીં સુધી",
     map: "નકશો",
+    routesOnMap: (count) => `નકશા પર ${count} રૂટ`,
+    routesServing: (count) => `${count} રૂટ`,
     all: "બધા",
     noDepartures: (filter) =>
       filter === "ALL"
@@ -592,12 +652,22 @@ const gu: Messages = {
     serviceEnded: (firstTime) => `આજે વધુ બસ નથી — આવતીકાલે પહેલી બસ ${firstTime} વાગ્યે`,
     stopsLeft: (count) => `${count} સ્ટોપ બાકી`,
     tomorrow: "આવતીકાલે",
+    remindAria: (route, min) => `${route} માટે ${min} મિનિટ પહેલાં યાદ અપાવો`,
+    cancelReminderAria: (route) => `${route} ની યાદ રદ કરો`,
     noMatch: (query) => `“${query}” સાથે મેળ ખાતું કોઈ સ્ટોપ નથી.`,
   },
   routes: {
     title: "રૂટ",
     back: "રૂટ",
     map: "નકશો",
+    print: "પ્રિન્ટ",
+    printAria: "ઓફલાઇન PDF સમયપત્રક પ્રિન્ટ કે સેવ કરો",
+    printTitle: "પ્રિન્ટ / PDF સેવ કરો",
+    printDeparturesHeading: "શરૂઆતના સ્ટેશનથી નિયત સમયપત્રક",
+    printStopsHeading: "ક્રમબદ્ધ સ્ટોપની યાદી",
+    printFooterNote: "રાજકોટ RMTS/BRTS નિયત સમય · ઓફલાઇન ઉપયોગ માટે PDF તરીકે સાચવો",
+    printHourLabel: "કલાક",
+    printTimesLabel: "ઉપડવાનો સમય",
     searchPlaceholder: "રૂટ કે સ્ટોપ (દા.ત. B1, R83, Gondal)",
     searchAria: "રૂટ શોધો",
     all: "બધા",
@@ -646,6 +716,19 @@ const gu: Messages = {
     brtsCorridorAria: "આખો BRTS કોરિડોર નકશા પર બતાવો",
     brtsCorridorTitle: "આખો BRTS કોરિડોર બતાવો (B1 અને B2)",
     brtsCorridorCaption: (stops) => `BRTS કોરિડોર · B1 અને B2 (${stops} સ્ટોપ)`,
+    stopRoutesCaption: (stopName, count) => `${stopName} · ${count} રૂટ`,
+    stopRoutesLegend: (count) => `આ સ્ટોપના ${count} રૂટ`,
+  },
+  reminders: {
+    noteInApp: "Rajkot Bus ખુલ્લી હોય ત્યાં સુધી રીમાઇન્ડર આવશે.",
+    noteBlocked: "નોટિફિકેશન બંધ છે — એપ ખુલ્લી હશે ત્યારે અહીં સૂચના આવશે.",
+    setBanner: (route, min, time) =>
+      `${route} માટે યાદ સેટ (${min} મિ. પહેલાં, ${time} વાગ્યે). એપ ખુલ્લી રાખો.`,
+    firedTitle: (route) => `બસ ${route} જલ્દી ઉપડશે`,
+    firedBody: (stopName, min, depTime) =>
+      `${stopName} થી ~${min} મિ.માં (${depTime}) ઉપડશે.`,
+    dismissAria: "સૂચના બંધ કરો",
+    viewStop: "સ્ટોપ જુઓ",
   },
   install: {
     title: "Rajkot Bus ઇન્સ્ટોલ કરો",

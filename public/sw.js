@@ -1,17 +1,18 @@
-const APP_CACHE = "rajkot-bus-next-v6";
+const APP_CACHE = "rajkot-bus-next-v7";
 const TILE_CACHE = "rajkot-bus-tiles-v1";
 const MAX_TILE_ENTRIES = 240;
 
 const STATIC_ASSETS = [
-  "/",
   "/transit-data.json",
   "/manifest.webmanifest",
-  "/maplibre/maplibre-gl-worker.mjs",
   "/icon.svg",
   "/apple-icon.png",
   "/icon-192.png",
   "/icon-512.png",
 ];
+
+// Large optional assets cached on first use instead of blocking initial SW install
+const ON_DEMAND_STATIC = ["/maplibre/maplibre-gl-worker.mjs"];
 
 function extractStaticAssetUrls(html) {
   const matches = new Set();
@@ -27,8 +28,7 @@ async function precacheAppShell() {
   const cache = await caches.open(APP_CACHE);
   await Promise.allSettled(STATIC_ASSETS.map((url) => cache.add(url)));
 
-  // Best-effort: parse the app shell HTML so hashed JS/CSS/font chunks are ready
-  // even if the rider goes offline immediately after their first visit.
+  // Fetch "/" once, cache it, and precache the hashed JS/CSS/font chunks it references
   try {
     const res = await fetch("/");
     if (res.ok) {
@@ -81,12 +81,35 @@ self.addEventListener("message", (event) => {
   );
 });
 
+// Allow clicking a local departure notification to focus/open Rajkot Bus
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ("focus" in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+      return undefined;
+    })
+  );
+});
+
 async function trimCache(cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
   if (keys.length <= maxEntries) return;
   const excess = keys.length - maxEntries;
   await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
+}
+
+// Re-insert hit response at the tail of cache.keys() order for lightweight LRU eviction
+function touchTileEntry(cache, req, res) {
+  return cache
+    .delete(req)
+    .then(() => cache.put(req, res))
+    .catch(() => {});
 }
 
 self.addEventListener("fetch", (event) => {
@@ -118,29 +141,59 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Immutable OpenFreeMap vector tiles & font glyphs: cache-first
-  if (
-    url.origin === "https://tiles.openfreemap.org" &&
-    (url.pathname.startsWith("/planet/") || url.pathname.startsWith("/fonts/"))
-  ) {
-    event.respondWith(
-      caches.open(TILE_CACHE).then(async (cache) => {
-        const cached = await cache.match(req);
-        if (cached) return cached;
-        const res = await fetch(req);
-        if (res.ok) {
-          cache.put(req, res.clone()).then(() => trimCache(TILE_CACHE, MAX_TILE_ENTRIES));
-        }
-        return res;
-      })
-    );
-    return;
+  // OpenFreeMap vector tiles, font glyphs, sprites (LRU cache-first) and styles (SWR)
+  if (url.origin === "https://tiles.openfreemap.org") {
+    if (
+      url.pathname.startsWith("/planet/") ||
+      url.pathname.startsWith("/fonts/") ||
+      url.pathname.startsWith("/sprites/")
+    ) {
+      event.respondWith(
+        caches.open(TILE_CACHE).then(async (cache) => {
+          const cached = await cache.match(req);
+          if (cached) {
+            event.waitUntil(touchTileEntry(cache, req, cached.clone()));
+            return cached;
+          }
+          const res = await fetch(req);
+          if (res.ok) {
+            cache.put(req, res.clone()).then(() => trimCache(TILE_CACHE, MAX_TILE_ENTRIES));
+          }
+          return res;
+        })
+      );
+      return;
+    }
+
+    if (url.pathname.startsWith("/styles/")) {
+      event.respondWith(
+        caches.open(TILE_CACHE).then(async (cache) => {
+          const cached = await cache.match(req);
+          const networkPromise = fetch(req)
+            .then((res) => {
+              if (res.ok) {
+                cache.put(req, res.clone()).then(() => trimCache(TILE_CACHE, MAX_TILE_ENTRIES));
+              }
+              return res;
+            })
+            .catch(() => null);
+          if (cached) {
+            event.waitUntil(networkPromise);
+            return cached;
+          }
+          return (await networkPromise) || Response.error();
+        })
+      );
+      return;
+    }
   }
 
-  // Same-origin hashed Next.js assets & static transit/icon files: cache-first
+  // Same-origin hashed Next.js assets, static files & on-demand MapLibre worker: cache-first
   if (url.origin !== self.location.origin) return;
   const isImmutableNext = url.pathname.startsWith("/_next/static/");
-  const isStaticAsset = STATIC_ASSETS.includes(url.pathname);
+  const isStaticAsset =
+    STATIC_ASSETS.includes(url.pathname) ||
+    ON_DEMAND_STATIC.includes(url.pathname);
   if (isImmutableNext || isStaticAsset) {
     event.respondWith(
       caches.open(APP_CACHE).then(async (cache) => {
