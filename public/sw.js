@@ -1,6 +1,8 @@
-const APP_CACHE = "rajkot-bus-next-v7";
+const APP_CACHE = "rajkot-bus-next-v8";
 const TILE_CACHE = "rajkot-bus-tiles-v1";
 const MAX_TILE_ENTRIES = 240;
+const TRIM_EVERY_WRITES = 20;
+let tileWritesSinceTrim = 0;
 
 const STATIC_ASSETS = [
   "/transit-data.json",
@@ -104,12 +106,11 @@ async function trimCache(cacheName, maxEntries) {
   await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
 }
 
-// Re-insert hit response at the tail of cache.keys() order for lightweight LRU eviction
-function touchTileEntry(cache, req, res) {
-  return cache
-    .delete(req)
-    .then(() => cache.put(req, res))
-    .catch(() => {});
+function maybeTrimTileCache() {
+  tileWritesSinceTrim += 1;
+  if (tileWritesSinceTrim < TRIM_EVERY_WRITES) return Promise.resolve();
+  tileWritesSinceTrim = 0;
+  return trimCache(TILE_CACHE, MAX_TILE_ENTRIES);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -141,7 +142,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // OpenFreeMap vector tiles, font glyphs, sprites (LRU cache-first) and styles (SWR)
+  // OpenFreeMap vector tiles, font glyphs, sprites (cache-first, batched trim) and styles (SWR)
   if (url.origin === "https://tiles.openfreemap.org") {
     if (
       url.pathname.startsWith("/planet/") ||
@@ -151,13 +152,10 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(
         caches.open(TILE_CACHE).then(async (cache) => {
           const cached = await cache.match(req);
-          if (cached) {
-            event.waitUntil(touchTileEntry(cache, req, cached.clone()));
-            return cached;
-          }
+          if (cached) return cached;
           const res = await fetch(req);
           if (res.ok) {
-            cache.put(req, res.clone()).then(() => trimCache(TILE_CACHE, MAX_TILE_ENTRIES));
+            cache.put(req, res.clone()).then(() => maybeTrimTileCache());
           }
           return res;
         })
@@ -172,7 +170,7 @@ self.addEventListener("fetch", (event) => {
           const networkPromise = fetch(req)
             .then((res) => {
               if (res.ok) {
-                cache.put(req, res.clone()).then(() => trimCache(TILE_CACHE, MAX_TILE_ENTRIES));
+                cache.put(req, res.clone()).then(() => maybeTrimTileCache());
               }
               return res;
             })
