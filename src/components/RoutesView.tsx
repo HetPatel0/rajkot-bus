@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Map as MapIcon, Search } from "lucide-react";
+import { ArrowLeft, Map as MapIcon, Printer, Search } from "lucide-react";
 import { trackRouteView } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
 import {
@@ -14,7 +14,8 @@ import {
   estimateHeadway,
   formatMinutes,
   getMainPattern,
-  matchesRouteQuery,
+  matchesRouteQueryPrepared,
+  prepareSearchQuery,
   type RouteInfo,
   type TransitDataset,
 } from "@/lib/transit";
@@ -57,11 +58,12 @@ export function RoutesView({
   );
 
   const filteredRoutes = useMemo(() => {
+    const pq = prepareSearchQuery(query);
     return dataset.routes.filter((r) => {
       if (filter === "BRTS" && r.type !== "BRTS") return false;
       if (filter === "RMTS" && r.type !== "RMTS") return false;
       if (filter === "FREQ" && r.trips < 40) return false;
-      return matchesRouteQuery(r, query);
+      return matchesRouteQueryPrepared(r, pq);
     });
   }, [dataset, query, filter]);
 
@@ -75,9 +77,23 @@ export function RoutesView({
     [dataset, activeRoute, selectedDirection]
   );
   const headway = useMemo(
-    () => (activeRoute ? estimateHeadway(dataset, activeRoute) : null),
-    [dataset, activeRoute]
+    () =>
+      activeRoute ? estimateHeadway(dataset, activeRoute, activePattern?.d ?? selectedDirection) : null,
+    [dataset, activeRoute, activePattern, selectedDirection]
   );
+
+  const hourlyDepartures = useMemo(() => {
+    if (!activePattern) return [];
+    const byHour = new Map<number, number[]>();
+    const sorted = [...activePattern.t].sort((a, b) => a - b);
+    for (const min of sorted) {
+      const hour = Math.floor(min / 60);
+      const list = byHour.get(hour) ?? [];
+      list.push(min);
+      byHour.set(hour, list);
+    }
+    return Array.from(byHour.entries()).sort((a, b) => a[0] - b[0]);
+  }, [activePattern]);
   const availableDirs = useMemo(() => {
     if (!activeRoute) return [0];
     const dirs = Array.from(
@@ -120,7 +136,7 @@ export function RoutesView({
   if (activeRoute && activePattern) {
     return (
       <div className="flex min-h-full flex-col bg-surface">
-        <div className="border-b border-line px-4 py-4 sm:px-5">
+        <div className="border-b border-line px-4 py-4 sm:px-5 print:hidden">
           <div className="mb-3 flex items-center justify-between">
             <button
               type="button"
@@ -130,7 +146,17 @@ export function RoutesView({
               <ArrowLeft className="h-3.5 w-3.5" />
               {t.back}
             </button>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 print:hidden">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                aria-label={t.printAria}
+                title={t.printTitle}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2 text-[11.5px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+              >
+                <Printer className="h-3 w-3" strokeWidth={1.75} />
+                <span>{t.print}</span>
+              </button>
               <ShareMenu url={routeShareUrl} text={routeShareText} lang={lang} />
               <button
                 type="button"
@@ -205,7 +231,7 @@ export function RoutesView({
           )}
         </div>
 
-        <div className="px-4 py-4 sm:px-5">
+        <div className="px-4 py-4 sm:px-5 print:hidden">
           <div className="mb-3 flex items-center justify-between font-mono text-[11.5px] tabular-nums text-muted">
             <span>{t.stopsCount(activePattern.s.length)}</span>
             <span>{t.totalDuration(activePattern.o[activePattern.o.length - 1])}</span>
@@ -248,6 +274,93 @@ export function RoutesView({
             })}
           </ol>
         </div>
+
+        {/* Dedicated offline printable timetable card (visible only when printing / saving PDF) */}
+        <article className="print-timetable-card hidden print:block">
+          <div className="flex items-start justify-between gap-4 border-b-2 border-black pb-3">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-600">
+                {t.printTitle} · {activeRoute.type}
+              </div>
+              <h2 className="mt-1 text-[20px] font-bold leading-tight text-black">
+                {activeRoute.short} — {lang === "gu" ? activeRoute.longGu : activeRoute.long}
+              </h2>
+              {activePattern.h && (
+                <p className="mt-0.5 text-[12px] text-neutral-700">
+                  {t.toDirection(localizeStopName(activePattern.h, lang))}
+                </p>
+              )}
+            </div>
+            <div className="shrink-0 text-right font-mono text-[11px] text-neutral-800">
+              <div>{t.trips(activeRoute.trips)}</div>
+              {headway && <div>{t.headway(headway)}</div>}
+              {activeRoute.first !== null && activeRoute.last !== null && (
+                <div>
+                  {formatMinutes(activeRoute.first)}–{formatMinutes(activeRoute.last)}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {hourlyDepartures.length > 0 && (
+            <section className="mt-4">
+              <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-700">
+                {t.printDeparturesHeading}
+              </h3>
+              <table className="w-full border-collapse text-[11px]">
+                <thead>
+                  <tr className="border-b border-neutral-400 text-left text-[10px] uppercase text-neutral-600">
+                    <th className="py-1 pr-3 font-semibold">{t.printHourLabel}</th>
+                    <th className="py-1 font-semibold">{t.printTimesLabel}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hourlyDepartures.map(([hour, times]) => {
+                    const label12 = hour % 12 === 0 ? 12 : hour % 12;
+                    const suffix = hour >= 12 ? "PM" : "AM";
+                    return (
+                      <tr key={hour} className="border-b border-neutral-200 align-top">
+                        <td className="w-20 py-1 pr-3 font-mono font-semibold text-black whitespace-nowrap">
+                          {label12} {suffix}
+                        </td>
+                        <td className="py-1 font-mono text-neutral-800">
+                          {times.map((m) => `:${String(m % 60).padStart(2, "0")}`).join("  ")}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
+          )}
+
+          <section className="mt-4">
+            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-700">
+              {t.printStopsHeading} ({t.stopsCount(activePattern.s.length)} ·{" "}
+              {t.totalDuration(activePattern.o[activePattern.o.length - 1])})
+            </h3>
+            <ol className="columns-2 gap-6 text-[10.5px] leading-relaxed text-black">
+              {activePattern.s.map((sIdx, i) => (
+                <li
+                  key={`print-${sIdx}-${i}`}
+                  className="flex break-inside-avoid items-baseline justify-between gap-2 border-b border-dotted border-neutral-300 py-0.5"
+                >
+                  <span className="truncate">
+                    <span className="mr-1 font-mono text-neutral-500">{i + 1}.</span>
+                    {localizeStopName(dataset.stops[sIdx].name, lang)}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] text-neutral-600">
+                    {t.offsetMin(activePattern.o[i])}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <footer className="mt-4 border-t border-neutral-300 pt-2 text-[10px] text-neutral-600">
+            {t.printFooterNote}
+          </footer>
+        </article>
       </div>
     );
   }

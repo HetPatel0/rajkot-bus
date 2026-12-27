@@ -11,16 +11,29 @@ import {
 import {
   MAX_TRANSFER_WAIT_MIN,
   MIN_TRANSFER_WAIT_MIN,
+  computeJourneyServiceWindow,
+  estimateHeadway,
   estimateWalkMinutes,
+  getJourneyServiceBounds,
   getJourneyServiceWindow,
+  getRoutesThroughStop,
   haversineMeters,
   hydrateDataset,
   matchesRouteQuery,
+  matchesRouteQueryPrepared,
   planJourneys,
   planJourneysArriveBy,
+  prepareSearchQuery,
   resolveStopParam,
+  scoreStopMatch,
+  scoreStopMatchPrepared,
   searchStops,
 } from "../src/lib/transit";
+import {
+  computeReminderLeadMin,
+  createBusReminder,
+  pruneActiveReminders,
+} from "../src/lib/reminders";
 import {
   buildAbsoluteUrl,
   buildRouteShareText,
@@ -479,4 +492,69 @@ test("analytics helper safely no-ops outside browser and dedupes/swallows errors
       (globalThis as { window?: unknown }).window = prevWindow;
     }
   }
+});
+
+test("stopsByNorm, prepared queries, direction headway, stop routes, and reminders work", () => {
+  // stopsByNorm returns canonical highest-trip stop for every normalized name
+  assert.equal(ds.stopsByNorm.size, ds.stopsByName.size);
+  for (const [norm, idxs] of ds.stopsByName) {
+    const canonical = ds.stopsByNorm.get(norm)!;
+    const maxTrips = Math.max(...idxs.map((i) => ds.stops[i].trips));
+    assert.equal(canonical.trips, maxTrips);
+  }
+
+  // Prepared queries match legacy wrappers identically
+  for (const q of ["trikon", "kalawad", "uni", "ત્રિકોણ", "tirkon"]) {
+    const pq = prepareSearchQuery(q);
+    for (const s of ds.stops.slice(0, 60)) {
+      assert.equal(scoreStopMatchPrepared(s, pq), scoreStopMatch(s, q));
+    }
+    for (const r of ds.routes.slice(0, 40)) {
+      assert.equal(matchesRouteQueryPrepared(r, pq), matchesRouteQuery(r, q));
+    }
+  }
+
+  // Sparse 2-transfer pair now resolves service bounds & window instead of null
+  const rameshwar = resolveStopParam(ds, "Rameshwar Park/Asopalav Park")!;
+  const rokadiya = resolveStopParam(ds, "Shree Rokadiya Party Lawns")!;
+  const bounds = getJourneyServiceBounds(ds, rameshwar.idx, rokadiya.idx);
+  assert.ok(bounds, "expected non-null service bounds for reachable 2-transfer pair");
+  assert.equal(bounds.isTransferOnly, true);
+  assert.ok(bounds.firstDepMin <= bounds.lastDepMin);
+  const win = computeJourneyServiceWindow(bounds, bounds.lastDepMin - 10);
+  assert.ok(win);
+  assert.equal(win.isLastBusSoon, true);
+
+  // Direction-aware headway doesn't crash and respects explicit direction
+  const b1 = ds.routes.find((r) => r.short === "B1")!;
+  assert.ok(estimateHeadway(ds, b1, 0));
+  assert.ok(estimateHeadway(ds, b1, 1));
+
+  // getRoutesThroughStop deduplicates routes and sorts BRTS first
+  const madhapar = resolveStopParam(ds, "Madhapar Chowk")!;
+  const serving = getRoutesThroughStop(ds, madhapar.idx);
+  assert.ok(serving.length >= 2);
+  assert.equal(serving[0].route.type, "BRTS");
+  assert.equal(new Set(serving.map((e) => e.route.idx)).size, serving.length);
+
+  // Reminder lead calculation and pruning
+  assert.equal(computeReminderLeadMin(25), 10);
+  assert.equal(computeReminderLeadMin(8), 5);
+  assert.equal(computeReminderLeadMin(4), 2);
+  assert.equal(computeReminderLeadMin(2), 1);
+  assert.equal(computeReminderLeadMin(1), null);
+  const rem = createBusReminder({
+    routeShort: "B1",
+    routeType: "BRTS",
+    stopIdx: madhapar.idx,
+    stopName: madhapar.name,
+    headsign: "Gondal Chowk",
+    depMin: 600,
+    leadMin: 10,
+    dateKey: "2026-12-27",
+  });
+  assert.equal(rem.notifyAtMin, 590);
+  assert.equal(pruneActiveReminders([rem], 585, "2026-12-27").length, 1);
+  assert.equal(pruneActiveReminders([rem], 605, "2026-12-27").length, 0);
+  assert.equal(pruneActiveReminders([rem], 585, "2026-12-28").length, 0);
 });

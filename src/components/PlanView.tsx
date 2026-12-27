@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
   ArrowRight,
+  Bell,
+  BellOff,
   Bookmark,
   Briefcase,
   ChevronRight,
@@ -19,6 +21,11 @@ import {
 import { cancelPendingTripSearch, trackTripSearch } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
 import {
+  buildReminderId,
+  computeReminderLeadMin,
+  type BusReminder,
+} from "@/lib/reminders";
+import {
   buildAbsoluteUrl,
   buildSearchString,
   buildTripShareText,
@@ -27,12 +34,14 @@ import {
 import { localizeStopName } from "@/lib/stops-gu";
 import {
   POPULAR_PAIRS,
+  computeJourneyServiceWindow,
   estimateWalkMinutes,
   formatCountdown,
   formatDistance,
   formatMinutes,
-  getJourneyServiceWindow,
+  getJourneyServiceBounds,
   haversineMeters,
+  normalizeText,
   planJourneys,
   planJourneysArriveBy,
   type Itinerary,
@@ -78,6 +87,16 @@ interface PlanViewProps {
   onSaveTrip: (trip: Omit<SavedTrip, "id">) => void;
   onRemoveSavedTrip: (id: string) => void;
   userPos: UserLocation | null;
+  reminders: BusReminder[];
+  onToggleReminder: (args: {
+    routeShort: string;
+    routeType: "BRTS" | "RMTS";
+    stopIdx: number;
+    stopName: string;
+    headsign: string;
+    depMin: number;
+    waitMin: number;
+  }) => void;
 }
 
 export function PlanView({
@@ -102,6 +121,8 @@ export function PlanView({
   onSaveTrip,
   onRemoveSavedTrip,
   userPos,
+  reminders,
+  onToggleReminder,
 }: PlanViewProps) {
   const [savePickerOpen, setSavePickerOpen] = useState(false);
   const [customLabel, setCustomLabel] = useState("");
@@ -117,14 +138,24 @@ export function PlanView({
     return h * 60 + m;
   }, [timeMode, customTime, nowMin]);
 
+  const nowMinForPlan = timeMode === "depart" ? 0 : nowMin;
+
   const itineraries = useMemo(() => {
     if (!fromStop || !toStop) return [];
     const opts = { mode: modeFilter, sort: sortMode };
     if (timeMode === "arrive") {
-      return planJourneysArriveBy(dataset, fromStop.idx, toStop.idx, targetMin, 12, nowMin, opts);
+      return planJourneysArriveBy(
+        dataset,
+        fromStop.idx,
+        toStop.idx,
+        targetMin,
+        12,
+        nowMinForPlan,
+        opts
+      );
     }
     return planJourneys(dataset, fromStop.idx, toStop.idx, targetMin, 12, opts);
-  }, [dataset, fromStop, toStop, timeMode, targetMin, nowMin, modeFilter, sortMode]);
+  }, [dataset, fromStop, toStop, timeMode, targetMin, nowMinForPlan, modeFilter, sortMode]);
 
   useEffect(() => {
     if (!fromStop || !toStop) {
@@ -143,11 +174,17 @@ export function PlanView({
     return () => cancelPendingTripSearch();
   }, [fromStop, toStop, timeMode, modeFilter, sortMode, itineraries]);
 
-  const serviceWindow = useMemo(() => {
+  // Cache static daily bounds per (from, to) so 30s clock ticks never re-search transfer pairs
+  const serviceBounds = useMemo(() => {
     if (!fromStop || !toStop) return null;
+    return getJourneyServiceBounds(dataset, fromStop.idx, toStop.idx);
+  }, [dataset, fromStop, toStop]);
+
+  const serviceWindow = useMemo(() => {
+    if (!serviceBounds || timeMode === "arrive") return null;
     const refMin = timeMode === "now" ? nowMin : targetMin;
-    return getJourneyServiceWindow(dataset, fromStop.idx, toStop.idx, refMin);
-  }, [dataset, fromStop, toStop, timeMode, nowMin, targetMin]);
+    return computeJourneyServiceWindow(serviceBounds, refMin);
+  }, [serviceBounds, timeMode, nowMin, targetMin]);
 
   const activeItinerary = useMemo(() => {
     if (!itineraries.length) return null;
@@ -161,22 +198,25 @@ export function PlanView({
     );
   }, [savedTrips, fromStop, toStop]);
 
-  const findStopByName = (name: string): Stop | null => {
-    const key = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    return dataset.popularStops.find((s) => s.norm === key) ?? null;
-  };
+  const findStopByName = (name: string): Stop | null =>
+    dataset.stopsByNorm.get(normalizeText(name)) ?? null;
 
-  const savedTripPreviews = useMemo(
-    () =>
-      savedTrips.map((trip) => {
-        const f = findStopByName(trip.from);
-        const dest = findStopByName(trip.to);
-        const nextIt =
-          f && dest ? planJourneys(dataset, f.idx, dest.idx, nowMin, 1)[0] ?? null : null;
-        return { trip, nextIt };
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [savedTrips, dataset, nowMin]
+  const isDiscoveryVisible = !fromStop || !toStop;
+
+  const savedTripPreviews = useMemo(() => {
+    if (!isDiscoveryVisible || savedTrips.length === 0) return [];
+    return savedTrips.map((trip) => {
+      const f = dataset.stopsByNorm.get(normalizeText(trip.from)) ?? null;
+      const dest = dataset.stopsByNorm.get(normalizeText(trip.to)) ?? null;
+      const nextIt =
+        f && dest ? planJourneys(dataset, f.idx, dest.idx, nowMin, 1)[0] ?? null : null;
+      return { trip, nextIt };
+    });
+  }, [isDiscoveryVisible, savedTrips, dataset, nowMin]);
+
+  const reminderById = useMemo(
+    () => new Map(reminders.map((r) => [r.id, r])),
+    [reminders]
   );
 
   function applyPair(fromName: string, toName: string) {
@@ -712,6 +752,7 @@ export function PlanView({
               {itineraries.map((it) => {
                 const isSelected = activeItinerary?.id === it.id;
                 const isLastBus =
+                  timeMode !== "arrive" &&
                   Boolean(serviceWindow) &&
                   !it.nextDay &&
                   !serviceWindow!.serviceEndedToday &&
@@ -782,7 +823,7 @@ export function PlanView({
                                 )}
                               </span>
                             )}
-                            {!it.walkFrom && it.walkTo && (
+                            {it.walkTo && (
                               <span className="inline-flex items-center gap-1 font-medium text-ink-secondary">
                                 <Footprints className="h-3 w-3 shrink-0 text-brts-text" strokeWidth={1.8} />
                                 {t.walkFromStop(
@@ -964,14 +1005,65 @@ export function PlanView({
                           )}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onOpenItineraryOnMap(it)}
-                          className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-[11.5px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas lg:hidden"
-                        >
-                          <MapIcon className="h-3 w-3 text-brts-text" />
-                          {t.viewOnMap}
-                        </button>
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          {(() => {
+                            const firstLeg = it.legs[0];
+                            const stopObj = dataset.stops[firstLeg.fromStopIdx];
+                            const waitFromNow = it.depMin - nowMin;
+                            const remId = buildReminderId(
+                              firstLeg.route.short,
+                              firstLeg.fromStopIdx,
+                              it.depMin
+                            );
+                            const activeRem = reminderById.get(remId);
+                            const leadMin = computeReminderLeadMin(waitFromNow);
+                            if (it.nextDay || (!activeRem && leadMin === null)) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onToggleReminder({
+                                    routeShort: firstLeg.route.short,
+                                    routeType: firstLeg.route.type,
+                                    stopIdx: firstLeg.fromStopIdx,
+                                    stopName: stopObj.name,
+                                    headsign: firstLeg.headsign,
+                                    depMin: it.depMin,
+                                    waitMin: waitFromNow,
+                                  })
+                                }
+                                aria-pressed={Boolean(activeRem)}
+                                aria-label={
+                                  activeRem ? t.reminderCancelAria : t.remindBefore(leadMin!)
+                                }
+                                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                                  activeRem
+                                    ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
+                                    : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink"
+                                }`}
+                              >
+                                {activeRem ? (
+                                  <BellOff className="h-3 w-3" strokeWidth={1.85} />
+                                ) : (
+                                  <Bell className="h-3 w-3 text-brts-text" strokeWidth={1.85} />
+                                )}
+                                <span>
+                                  {activeRem
+                                    ? t.reminderSet(formatMinutes(activeRem.notifyAtMin))
+                                    : t.remindBefore(leadMin!)}
+                                </span>
+                              </button>
+                            );
+                          })()}
+                          <button
+                            type="button"
+                            onClick={() => onOpenItineraryOnMap(it)}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-[11.5px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas lg:hidden"
+                          >
+                            <MapIcon className="h-3 w-3 text-brts-text" />
+                            {t.viewOnMap}
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
