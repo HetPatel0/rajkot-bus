@@ -111,13 +111,18 @@ export function StopsView({
       .sort((a, b) => a.dist - b.dist);
   }, [dataset, userPos]);
 
+  const popularStopsFallback = useMemo(
+    () => dataset.popularStops.map((stop) => ({ stop, dist: null as number | null })),
+    [dataset]
+  );
+
   const stopsList = useMemo(() => {
     const pq = prepareSearchQuery(query);
     const hasQuery = pq.rawLower.length > 0;
     const seen = new Set<string>();
     const scored: Array<{ stop: Stop; dist: number | null; score: number }> = [];
 
-    const source = stopsByDistance ?? dataset.popularStops.map((stop) => ({ stop, dist: null as number | null }));
+    const source = stopsByDistance ?? popularStopsFallback;
 
     for (const item of source) {
       if (seen.has(item.stop.norm)) continue;
@@ -137,7 +142,7 @@ export function StopsView({
     }
 
     return scored.slice(0, 60).map(({ stop, dist }) => ({ stop, dist }));
-  }, [dataset, stopsByDistance, query]);
+  }, [stopsByDistance, popularStopsFallback, query]);
 
   const activeStop = selectedStopIdx !== null ? dataset.stops[selectedStopIdx] : null;
   useEffect(() => {

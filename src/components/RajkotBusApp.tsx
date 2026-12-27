@@ -50,14 +50,33 @@ import {
   type TransitDataset,
   type UserLocation,
 } from "@/lib/transit";
-import { AboutDialog } from "./AboutDialog";
 import { InstallPrompt } from "./InstallPrompt";
 import { LanguageToggle } from "./LanguageToggle";
 import { PlanView, type SavedTrip } from "./PlanView";
-import { RoutesView } from "./RoutesView";
-import { StopsView } from "./StopsView";
 import { ThemeToggle, type Theme } from "./ThemeToggle";
 import type { MapSelection } from "./TransitMap";
+
+function ViewLoadingFallback() {
+  return (
+    <div className="space-y-3 py-2" aria-hidden="true">
+      <div className="h-10 w-full animate-pulse rounded-lg bg-surface-subtle" />
+      <div className="h-24 w-full animate-pulse rounded-xl bg-surface-subtle" />
+      <div className="h-24 w-full animate-pulse rounded-xl bg-surface-subtle" />
+    </div>
+  );
+}
+
+const StopsView = dynamic(() => import("./StopsView").then((m) => m.StopsView), {
+  loading: () => <ViewLoadingFallback />,
+});
+
+const RoutesView = dynamic(() => import("./RoutesView").then((m) => m.RoutesView), {
+  loading: () => <ViewLoadingFallback />,
+});
+
+const AboutDialog = dynamic(() => import("./AboutDialog").then((m) => m.AboutDialog), {
+  ssr: false,
+});
 
 function MapLoadingFallback() {
   const [fallbackLang, setFallbackLang] = useState<Lang>("en");
@@ -440,9 +459,15 @@ export function RajkotBusApp() {
 
     loadDataset();
 
-    const timer = setInterval(() => setNowMin(getIstNowMinutes()), 30_000);
+    const syncNowMin = () => {
+      if (document.hidden) return;
+      const next = getIstNowMinutes();
+      setNowMin((prev) => (prev === next ? prev : next));
+    };
+    const timer = setInterval(syncNowMin, 30_000);
+    document.addEventListener("visibilitychange", syncNowMin);
 
-    // Warm up the lazy MapLibre chunk on idle only on desktop / fast non-Save-Data connections
+    // Warm up lazy chunks on idle on fast non-Save-Data connections (MapLibre only on desktop)
     const navConn = (
       navigator as Navigator & {
         connection?: { saveData?: boolean; effectiveType?: string };
@@ -459,19 +484,22 @@ export function RajkotBusApp() {
     };
     let idleId: number | undefined;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-    if (isDesktop && !slowConnection) {
-      const warmMap = () => {
-        void import("./TransitMap");
+    if (!slowConnection) {
+      const warmChunks = () => {
+        void import("./StopsView");
+        void import("./RoutesView");
+        if (isDesktop) void import("./TransitMap");
       };
       if (winWithIdle.requestIdleCallback) {
-        idleId = winWithIdle.requestIdleCallback(warmMap, { timeout: 1200 });
+        idleId = winWithIdle.requestIdleCallback(warmChunks, { timeout: 1200 });
       } else {
-        fallbackTimer = setTimeout(warmMap, 600);
+        fallbackTimer = setTimeout(warmChunks, 600);
       }
     }
 
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncNowMin);
       if (idleId !== undefined && winWithIdle.cancelIdleCallback) {
         winWithIdle.cancelIdleCallback(idleId);
       }
@@ -1380,13 +1408,15 @@ export function RajkotBusApp() {
         })}
       </nav>
 
-      {/* About & project links dialog */}
-      <AboutDialog
-        open={aboutOpen}
-        onClose={() => setAboutOpen(false)}
-        meta={dataset?.meta ?? null}
-        lang={lang}
-      />
+      {/* About & project links dialog (lazy-loaded on first open) */}
+      {aboutOpen && (
+        <AboutDialog
+          open={aboutOpen}
+          onClose={() => setAboutOpen(false)}
+          meta={dataset?.meta ?? null}
+          lang={lang}
+        />
+      )}
     </div>
   );
 }
