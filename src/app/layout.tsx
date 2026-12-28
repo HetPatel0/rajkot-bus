@@ -26,29 +26,95 @@ const notoSansGujarati = Noto_Sans_Gujarati({
   preload: false,
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
+const resolvedSiteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : "https://rajkot-bus.vercel.app");
+
+const SITE_DESCRIPTION =
+  "Minimal, offline-ready route planner, departure boards, and vector map for Rajkot RMTS & BRTS buses. 150 routes, 760 stops, English & Gujarati.";
 
 export const metadata: Metadata = {
-  ...(siteUrl ? { metadataBase: new URL(siteUrl) } : {}),
+  metadataBase: new URL(resolvedSiteUrl),
+  applicationName: "Rajkot Bus",
   title: {
-    default: "Rajkot Bus",
+    default: "Rajkot Bus — RMTS & BRTS Route Planner",
     template: "%s · Rajkot Bus",
   },
-  description:
-    "Minimal, offline-ready route planner, departure boards, and vector map for Rajkot RMTS & BRTS buses.",
+  description: SITE_DESCRIPTION,
+  keywords: [
+    "Rajkot Bus",
+    "RMTS",
+    "BRTS",
+    "Rajkot city bus",
+    "Rajkot bus route planner",
+    "Rajkot bus timetable",
+    "Rajkot Rajpath Limited",
+    "RRL GTFS",
+    "રાજકોટ બસ",
+    "transit map",
+    "offline PWA",
+  ],
+  authors: [{ name: "HetPatel0", url: "https://github.com/HetPatel0" }],
+  creator: "HetPatel0",
+  category: "travel",
+  alternates: {
+    canonical: "/",
+  },
   manifest: "/manifest.webmanifest",
-  openGraph: {
+  appleWebApp: {
+    capable: true,
     title: "Rajkot Bus",
-    description:
-      "Minimal, offline-ready route planner, departure boards, and vector map for Rajkot RMTS & BRTS buses.",
+    statusBarStyle: "default",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+  openGraph: {
+    title: "Rajkot Bus — RMTS & BRTS Route Planner",
+    description: SITE_DESCRIPTION,
+    url: "/",
     type: "website",
     siteName: "Rajkot Bus",
+    locale: "en_IN",
+    alternateLocale: ["gu_IN"],
   },
   twitter: {
-    card: "summary",
-    title: "Rajkot Bus",
-    description:
-      "Minimal, offline-ready route planner, departure boards, and vector map for Rajkot RMTS & BRTS buses.",
+    card: "summary_large_image",
+    title: "Rajkot Bus — RMTS & BRTS Route Planner",
+    description: SITE_DESCRIPTION,
+  },
+};
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Rajkot Bus",
+  alternateName: "રાજકોટ બસ",
+  url: resolvedSiteUrl,
+  description: SITE_DESCRIPTION,
+  applicationCategory: "TravelApplication",
+  operatingSystem: "Any",
+  inLanguage: ["en", "gu"],
+  isAccessibleForFree: true,
+  areaServed: {
+    "@type": "City",
+    name: "Rajkot",
+    addressRegion: "Gujarat",
+    addressCountry: "IN",
   },
 };
 
@@ -89,6 +155,10 @@ export default function RootLayout({
           crossOrigin="anonymous"
         />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
       </head>
       <body className="font-sans min-h-dvh bg-canvas text-ink antialiased">
         {children}
