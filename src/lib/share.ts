@@ -104,6 +104,24 @@ export function buildWhatsAppUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+export function buildTwitterShareUrl(text: string, url: string): string {
+  const cleanText = text.replace(url, "").trim();
+  const params = new URLSearchParams();
+  if (cleanText) params.set("text", cleanText);
+  if (url) params.set("url", url);
+  return `https://twitter.com/intent/tweet?${params.toString()}`;
+}
+
+export function buildFacebookShareUrl(url: string, quote?: string): string {
+  const params = new URLSearchParams();
+  if (url) params.set("u", url);
+  if (quote) {
+    const cleanQuote = quote.replace(url, "").trim();
+    if (cleanQuote) params.set("quote", cleanQuote);
+  }
+  return `https://www.facebook.com/sharer/sharer.php?${params.toString()}`;
+}
+
 export function buildTripShareText(args: {
   from: Stop;
   to: Stop;

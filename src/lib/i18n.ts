@@ -48,6 +48,9 @@ export interface Messages {
     button: string;
     ariaLabel: string;
     whatsapp: string;
+    twitter: string;
+    facebook: string;
+    more: string;
     copyLink: string;
     copied: string;
   };
@@ -321,8 +324,11 @@ const en: Messages = {
   },
   share: {
     button: "Share",
-    ariaLabel: "Share link or WhatsApp summary",
+    ariaLabel: "Share link or post to social media",
     whatsapp: "WhatsApp",
+    twitter: "X (Twitter)",
+    facebook: "Facebook",
+    more: "More apps…",
     copyLink: "Copy link",
     copied: "Copied",
   },
@@ -624,8 +630,11 @@ const gu: Messages = {
   },
   share: {
     button: "શેર",
-    ariaLabel: "લિંક અથવા WhatsApp સારાંશ શેર કરો",
+    ariaLabel: "લિંક અથવા સોશિયલ મીડિયા પર શેર કરો",
     whatsapp: "WhatsApp",
+    twitter: "X (Twitter)",
+    facebook: "Facebook",
+    more: "વધુ એપ્સ…",
     copyLink: "લિંક કોપી",
     copied: "કોપી થયું",
   },
