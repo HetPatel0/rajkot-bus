@@ -28,7 +28,7 @@ export function ThemeToggle({ theme, lang, onToggle }: ThemeToggleProps) {
       onClick={handleClick}
       aria-label={isDark ? t.toLightAria : t.toDarkAria}
       title={isDark ? t.lightTitle : t.darkTitle}
-      className="relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
+      className="relative flex h-9 w-9 lg:h-7 lg:w-7 items-center justify-center overflow-hidden rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
     >
       <Sun
         aria-hidden="true"

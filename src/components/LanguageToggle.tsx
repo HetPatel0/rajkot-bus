@@ -17,7 +17,7 @@ export function LanguageToggle({ lang, onToggle }: LanguageToggleProps) {
       onClick={() => onToggle(isGu ? "en" : "gu")}
       aria-label={t.ariaLabel}
       title={t.title}
-      className="inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 text-[11.5px] leading-none text-muted transition hover:bg-surface-subtle hover:text-ink"
+      className="inline-flex h-9 lg:h-7 items-center gap-0.5 whitespace-nowrap rounded-md px-2 lg:px-1.5 text-[12px] lg:text-[11.5px] leading-none text-muted transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
     >
       <span
         lang="en"

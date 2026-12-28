@@ -924,16 +924,16 @@ export function RajkotBusApp() {
       className="flex min-h-dvh flex-col bg-canvas lg:h-dvh lg:overflow-hidden"
     >
       {/* Slim architectural header */}
-      <header className="sticky top-0 z-40 h-12 shrink-0 border-b border-line bg-surface/95 backdrop-blur-sm print:hidden">
-        <div className="flex h-full items-center justify-between gap-4 px-4 sm:px-5">
-          <div className="flex items-center gap-6 min-w-0">
+      <header className="sticky top-0 z-40 shrink-0 border-b border-line bg-surface/95 backdrop-blur-sm pt-safe print:hidden">
+        <div className="flex h-12 items-center justify-between gap-2 sm:gap-4 px-safe">
+          <div className="flex items-center gap-4 lg:gap-6 min-w-0">
             <button
               type="button"
               onClick={() => {
                 setTab("plan");
                 setExplicitMapSelection(null);
               }}
-              className="flex items-center gap-2 text-left shrink-0"
+              className="flex min-h-[36px] items-center gap-2 text-left shrink-0 active:opacity-80"
             >
               <BrandMark />
               <span className="text-[14px] font-semibold tracking-[-0.025em] text-ink">
@@ -977,7 +977,7 @@ export function RajkotBusApp() {
             {/* Tablet nav includes Map since split view starts at lg */}
             <nav
               aria-label={t.nav.tabletAria}
-              className="hidden md:flex lg:hidden h-12 items-center gap-5"
+              className="hidden md:flex lg:hidden h-12 items-center gap-1"
             >
               {mobileNavItems.map((item) => {
                 const active = tab === item.key;
@@ -989,7 +989,7 @@ export function RajkotBusApp() {
                       setTab(item.key);
                       if (item.key !== "map") setExplicitMapSelection(null);
                     }}
-                    className={`relative flex h-full items-center text-[13px] transition ${
+                    className={`relative flex h-full min-w-[52px] items-center justify-center px-2.5 text-[13.5px] transition active:bg-surface-subtle/60 ${
                       active
                         ? "font-medium text-ink"
                         : "font-normal text-muted hover:text-ink"
@@ -999,7 +999,7 @@ export function RajkotBusApp() {
                     {active && (
                       <span
                         aria-hidden="true"
-                        className="absolute bottom-[-1px] left-0 right-0 h-[1.5px] bg-ink"
+                        className="absolute bottom-[-1px] left-1.5 right-1.5 h-[1.5px] bg-ink"
                       />
                     )}
                   </button>
@@ -1009,17 +1009,17 @@ export function RajkotBusApp() {
           </div>
 
           {/* Right utility cluster: offline indicator, clock, language toggle, theme toggle, GitHub, About */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
             {isOffline && (
               <span className="inline-flex items-center gap-1 rounded-[5px] bg-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-amber-ink">
                 <WifiOff className="h-3 w-3" />
-                {t.app.offline}
+                <span className="hidden min-[420px]:inline">{t.app.offline}</span>
               </span>
             )}
-            <span className="text-[12.5px] font-medium tabular-nums text-ink-secondary pr-1">
+            <span className="hidden min-[380px]:inline text-[12.5px] font-medium tabular-nums text-ink-secondary pr-1">
               {formatMinutes(nowMin)}
             </span>
-            <span aria-hidden="true" className="h-3.5 w-px bg-line mx-0.5" />
+            <span aria-hidden="true" className="hidden min-[380px]:block h-3.5 w-px bg-line mx-0.5" />
             <LanguageToggle lang={lang} onToggle={handleToggleLang} />
             <ThemeToggle theme={theme} lang={lang} onToggle={handleToggleTheme} />
             <div className="group/gh relative">
@@ -1028,9 +1028,9 @@ export function RajkotBusApp() {
                 target="_blank"
                 rel="noreferrer"
                 aria-label={t.app.githubAria}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
+                className="flex h-9 w-9 lg:h-7 lg:w-7 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
               >
-                <Github className="h-[15px] w-[15px]" />
+                <Github className="h-[16px] w-[16px] lg:h-[15px] lg:w-[15px]" />
               </a>
               <div
                 role="tooltip"
@@ -1054,9 +1054,9 @@ export function RajkotBusApp() {
               onClick={() => setAboutOpen(true)}
               aria-label={t.app.aboutAria}
               title={t.app.aboutTitle}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-muted transition hover:bg-surface-subtle hover:text-ink"
+              className="inline-flex h-9 min-w-9 lg:h-7 lg:min-w-0 items-center justify-center gap-1 rounded-md px-2 text-[12px] font-medium text-muted transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
             >
-              <Info className="h-[14px] w-[14px]" />
+              <Info className="h-[16px] w-[16px] lg:h-[14px] lg:w-[14px]" />
               <span className="hidden sm:inline">{t.app.about}</span>
             </button>
           </div>
@@ -1069,7 +1069,7 @@ export function RajkotBusApp() {
         <main
           ref={railRef}
           data-print-rail
-          className="flex flex-col w-full bg-surface lg:w-[400px] xl:w-[432px] lg:shrink-0 lg:border-r lg:border-line lg:overflow-y-auto pb-16 md:pb-0 print:pb-0"
+          className="flex flex-col w-full bg-surface lg:w-[400px] xl:w-[432px] lg:shrink-0 lg:border-r lg:border-line lg:overflow-y-auto pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))] md:pb-0 print:pb-0"
         >
           <div ref={railContentRef} className="flex min-h-full flex-col">
           {isOffline && (
@@ -1202,7 +1202,7 @@ export function RajkotBusApp() {
               {/* Full-bleed map tab on mobile & tablet — kept mounted once visited so WebGL isn't torn down */}
               {mobileMapVisited && (
                 <div
-                  className={`relative h-[calc(100dvh-3rem-3.5rem)] md:h-[calc(100dvh-3rem)] w-full lg:hidden print:hidden ${
+                  className={`relative h-[calc(100dvh-3rem-env(safe-area-inset-top,0px)-3.75rem-env(safe-area-inset-bottom,0px))] md:h-[calc(100dvh-3rem-env(safe-area-inset-top,0px))] w-full lg:hidden print:hidden ${
                     tab === "map" ? "block" : "hidden"
                   }`}
                 >
@@ -1222,7 +1222,7 @@ export function RajkotBusApp() {
                     onToggleBrtsCorridor={handleToggleBrtsCorridor}
                   />
                   {mapCaption && (
-                    <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[calc(100%-178px)] sm:max-w-[60%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
+                    <div className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left,0px))] top-3 z-10 flex max-w-[calc(100%-13.5rem)] sm:max-w-[55%] items-center gap-1.5 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
                       <span className="truncate">{mapCaption}</span>
                       {mapSelection.kind !== "none" && (
                         <button
@@ -1233,9 +1233,9 @@ export function RajkotBusApp() {
                             setExplicitMapSelection({ kind: "none" });
                           }}
                           aria-label={t.app.resetMapAria}
-                          className="pointer-events-auto shrink-0 text-muted hover:text-ink"
+                          className="pointer-events-auto -my-1 -mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
                         >
-                          <RotateCcw className="h-3 w-3" />
+                          <RotateCcw className="h-3.5 w-3.5" />
                         </button>
                       )}
                     </div>
@@ -1342,7 +1342,7 @@ export function RajkotBusApp() {
         <div
           role="status"
           aria-live="polite"
-          className="animate-sheet-in fixed bottom-[4.5rem] left-3 right-3 z-50 mx-auto flex max-w-md items-start justify-between gap-3 rounded-lg border border-amber-ink/25 bg-surface px-3.5 py-2.5 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.28)] md:bottom-4 print:hidden"
+          className="animate-sheet-in fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-50 mx-auto flex max-w-md items-start justify-between gap-2 rounded-lg border border-amber-ink/25 bg-surface px-3.5 py-2.5 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.28)] md:bottom-4 print:hidden"
         >
           <div className="flex min-w-0 items-start gap-2.5">
             <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-amber-ink" strokeWidth={1.9} />
@@ -1358,7 +1358,7 @@ export function RajkotBusApp() {
                     openStop(reminderNotice.stopIdx!);
                     setReminderNotice(null);
                   }}
-                  className="mt-1 text-[11.5px] font-semibold text-brts-text hover:underline"
+                  className="mt-1 inline-flex min-h-[32px] lg:min-h-0 items-center text-[12px] lg:text-[11.5px] font-semibold text-brts-text hover:underline"
                 >
                   {t.reminders.viewStop} →
                 </button>
@@ -1369,9 +1369,9 @@ export function RajkotBusApp() {
             type="button"
             onClick={() => setReminderNotice(null)}
             aria-label={t.reminders.dismissAria}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-faint transition hover:bg-surface-subtle hover:text-ink"
+            className="-mr-1 -mt-1 flex h-9 w-9 lg:m-0 lg:h-6 lg:w-6 shrink-0 items-center justify-center rounded-md text-faint transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
           </button>
         </div>
       )}
@@ -1379,7 +1379,7 @@ export function RajkotBusApp() {
       {/* Mobile bottom tab bar */}
       <nav
         aria-label={t.nav.mobileAria}
-        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-4 border-t border-line bg-surface/95 backdrop-blur-md pb-safe md:hidden print:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid min-h-[3.75rem] grid-cols-4 border-t border-line bg-surface/95 backdrop-blur-md pb-safe md:hidden print:hidden"
       >
         {mobileNavItems.map((item) => {
           const active = tab === item.key;
@@ -1391,14 +1391,14 @@ export function RajkotBusApp() {
                 setTab(item.key);
                 if (item.key !== "map") setExplicitMapSelection(null);
               }}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] transition ${
+              className={`relative flex min-h-[3.5rem] flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] transition active:bg-surface-subtle/70 ${
                 active ? "font-semibold text-ink" : "font-normal text-faint"
               }`}
             >
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-[-1px] h-[1.5px] w-8 bg-ink"
+                  className="absolute top-[-1px] h-[2px] w-9 bg-ink"
                 />
               )}
               {item.icon}

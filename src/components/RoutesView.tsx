@@ -137,33 +137,33 @@ export function RoutesView({
     return (
       <div className="flex min-h-full flex-col bg-surface">
         <div className="border-b border-line px-4 py-4 sm:px-5 print:hidden">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => onSelectRoute(null, 0)}
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-muted transition hover:text-ink"
+              className="-ml-1 px-1 lg:ml-0 lg:px-0 inline-flex min-h-[36px] lg:min-h-0 items-center gap-1 text-[12.5px] lg:text-[12px] font-medium text-muted transition hover:text-ink active:opacity-75"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
               {t.back}
             </button>
-            <div className="flex items-center gap-1.5 print:hidden">
+            <div className="flex flex-wrap items-center gap-1.5 print:hidden">
               <button
                 type="button"
                 onClick={() => window.print()}
                 aria-label={t.printAria}
                 title={t.printTitle}
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2 text-[11.5px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+                className="inline-flex h-9 lg:h-7 items-center gap-1.5 lg:gap-1 rounded-md border border-line bg-surface px-2.5 lg:px-2 text-[12px] lg:text-[11.5px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
               >
-                <Printer className="h-3 w-3" strokeWidth={1.75} />
+                <Printer className="h-3.5 w-3.5 lg:h-3 lg:w-3" strokeWidth={1.75} />
                 <span>{t.print}</span>
               </button>
               <ShareMenu url={routeShareUrl} text={routeShareText} lang={lang} />
               <button
                 type="button"
                 onClick={() => onOpenRouteOnMap(activeRoute, activePattern.d)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle active:bg-surface-hover lg:hidden"
               >
-                <MapIcon className="h-3 w-3 text-brts-text" />
+                <MapIcon className="h-3.5 w-3.5 text-brts-text" />
                 {t.map}
               </button>
             </div>
@@ -195,7 +195,7 @@ export function RoutesView({
                     key={dir}
                     type="button"
                     onClick={() => onSelectRoute(activeRoute.idx, dir)}
-                    className={`rounded-md border px-2.5 py-1 text-[12px] font-medium transition ${
+                    className={`min-h-[38px] lg:min-h-0 rounded-md border px-3 lg:px-2.5 py-1.5 lg:py-1 text-[12px] font-medium transition active:opacity-85 ${
                       isDir
                         ? "border-ink bg-ink text-surface"
                         : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
@@ -250,16 +250,16 @@ export function RoutesView({
                 ? "bg-surface border-brts"
                 : "bg-surface border-rmts";
               return (
-                <li key={`${sIdx}-${i}`} className="relative pb-2.5 last:pb-0">
+                <li key={`${sIdx}-${i}`} className="relative pb-3.5 lg:pb-2.5 last:pb-0">
                   <span
                     aria-hidden="true"
-                    className={`absolute -left-[25px] top-[5px] h-[9px] w-[9px] rounded-full border-[1.75px] ${dotClass}`}
+                    className={`absolute -left-[25px] top-[9px] lg:top-[5px] h-[9px] w-[9px] rounded-full border-[1.75px] ${dotClass}`}
                   />
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => onOpenStop(sIdx)}
-                      className={`text-left text-[13px] transition hover:text-brts-text hover:underline ${
+                      className={`py-1 -my-1 lg:py-0 lg:my-0 text-left text-[13.5px] lg:text-[13px] transition hover:text-brts-text hover:underline active:text-brts-text ${
                         isFirst || isLast ? "font-semibold text-ink" : "text-ink-secondary"
                       }`}
                     >
@@ -381,7 +381,7 @@ export function RoutesView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.searchPlaceholder}
             aria-label={t.searchAria}
-            className="h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
+            className="h-11 lg:h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           />
           {!query && (
             <kbd
@@ -394,7 +394,7 @@ export function RoutesView({
         </div>
 
         {/* Clean underline tabs */}
-        <div className="mt-3 flex h-9 items-center gap-4">
+        <div className="mt-3 flex h-11 lg:h-9 items-center gap-4 overflow-x-auto no-scrollbar">
           {(
             [
               ["ALL", t.all, counts.ALL],
@@ -409,7 +409,7 @@ export function RoutesView({
                 key={key}
                 type="button"
                 onClick={() => setFilter(key)}
-                className={`relative flex h-full items-center gap-1 text-[12px] transition ${
+                className={`relative flex h-full shrink-0 whitespace-nowrap items-center gap-1 text-[12.5px] lg:text-[12px] transition ${
                   active ? "font-medium text-ink" : "text-muted hover:text-ink"
                 }`}
               >
@@ -435,7 +435,7 @@ export function RoutesView({
             key={r.idx}
             type="button"
             onClick={() => onSelectRoute(r.idx, 0)}
-            className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
+            className="flex min-h-[52px] lg:min-h-0 w-full items-center gap-2.5 px-4 py-3 lg:py-2.5 text-left transition hover:bg-surface-subtle active:bg-surface-hover sm:px-5"
           >
             <RouteBadge short={r.short} type={r.type} />
             <div className="min-w-0 flex-1">

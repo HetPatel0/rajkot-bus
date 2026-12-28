@@ -269,12 +269,13 @@ function buildPopupNode(opts: {
     btn.style.marginTop = "6px";
     btn.style.display = "inline-flex";
     btn.style.alignItems = "center";
-    btn.style.fontSize = "11px";
+    btn.style.minHeight = "28px";
+    btn.style.fontSize = "12px";
     btn.style.fontWeight = "600";
     btn.style.color = "var(--accent-brts-text)";
     btn.style.background = "transparent";
     btn.style.border = "0";
-    btn.style.padding = "0";
+    btn.style.padding = "4px 0";
     btn.style.cursor = "pointer";
     const targetStop = opts.stop;
     const handler = opts.onViewDepartures;
@@ -553,6 +554,7 @@ export function TransitMap({
         attributionControl: { compact: true },
         dragRotate: false,
         pitchWithRotate: false,
+        touchPitch: false,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
@@ -871,8 +873,11 @@ export function TransitMap({
       if (!coordsList.length) return;
       const bounds = new maplibregl.LngLatBounds(coordsList[0], coordsList[0]);
       for (const c of coordsList) bounds.extend(c);
+      const isNarrow = window.innerWidth < 640;
       map.fitBounds(bounds, {
-        padding: { top: 56, bottom: 56, left: 48, right: 48 },
+        padding: isNarrow
+          ? { top: 68, bottom: 52, left: 28, right: 28 }
+          : { top: 56, bottom: 56, left: 48, right: 48 },
         maxZoom: 15,
         duration: 500,
       });
@@ -1373,7 +1378,7 @@ export function TransitMap({
       <div ref={containerRef} className="h-full w-full" aria-label={t.ariaLabel} />
 
       {/* Swiss hairline map controls: BRTS corridor, My location, style toggle */}
-      <div className="pointer-events-none absolute right-3 top-3 z-10 flex flex-col items-end gap-1.5">
+      <div className="pointer-events-none absolute right-[max(0.75rem,env(safe-area-inset-right,0px))] top-3 z-10 flex flex-col items-end gap-1.5">
         <div className="flex items-center gap-1.5">
           {onToggleBrtsCorridor && (
             <button
@@ -1382,7 +1387,7 @@ export function TransitMap({
               aria-pressed={selection.kind === "brts-corridor"}
               aria-label={t.brtsCorridorAria}
               title={t.brtsCorridorTitle}
-              className={`pointer-events-auto inline-flex h-[30px] items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-semibold tracking-[-0.01em] shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition backdrop-blur-md ${
+              className={`pointer-events-auto inline-flex h-10 lg:h-[30px] items-center gap-1 rounded-md border px-2.5 lg:px-2 font-mono text-[11.5px] lg:text-[11px] font-semibold tracking-[-0.01em] shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition backdrop-blur-md active:opacity-85 ${
                 selection.kind === "brts-corridor"
                   ? "border-brts bg-brts text-white"
                   : "border-line bg-surface/92 text-brts-text hover:bg-surface"
@@ -1407,14 +1412,14 @@ export function TransitMap({
               disabled={locating}
               aria-label={t.myLocationAria}
               title={t.myLocationTitle}
-              className={`pointer-events-auto inline-flex h-[30px] w-[30px] items-center justify-center rounded-md border bg-surface/92 shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface backdrop-blur-md disabled:opacity-60 ${
+              className={`pointer-events-auto inline-flex h-10 w-10 lg:h-[30px] lg:w-[30px] items-center justify-center rounded-md border bg-surface/92 shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface active:bg-surface-subtle backdrop-blur-md disabled:opacity-60 ${
                 userPos && isInRajkotBounds(userPos)
                   ? "border-brts-text/40 text-brts-text"
                   : "border-line text-ink"
               }`}
             >
               <LocateFixed
-                className={`h-3.5 w-3.5 ${locating ? "animate-pulse text-brts-text" : ""}`}
+                className={`h-4 w-4 lg:h-3.5 lg:w-3.5 ${locating ? "animate-pulse text-brts-text" : ""}`}
                 strokeWidth={1.85}
               />
             </button>
@@ -1422,11 +1427,11 @@ export function TransitMap({
           <button
             type="button"
             onClick={() => setStyleKey((k) => (k === "positron" ? "liberty" : "positron"))}
-            className="pointer-events-auto inline-flex h-[30px] items-center gap-1.5 rounded-md border border-line bg-surface/92 px-2.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface backdrop-blur-md"
+            className="pointer-events-auto inline-flex h-10 lg:h-[30px] items-center gap-1.5 rounded-md border border-line bg-surface/92 px-3 lg:px-2.5 text-[12px] lg:text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition hover:bg-surface active:bg-surface-subtle backdrop-blur-md"
             title={t.switchDetailTitle}
           >
-            <Layers className="h-3.5 w-3.5 text-muted" strokeWidth={1.75} />
-            {styleKey === "positron" ? t.minimal : t.detailed}
+            <Layers className="h-4 w-4 lg:h-3.5 lg:w-3.5 text-muted" strokeWidth={1.75} />
+            <span className="hidden sm:inline">{styleKey === "positron" ? t.minimal : t.detailed}</span>
           </button>
         </div>
 
@@ -1453,7 +1458,7 @@ export function TransitMap({
       </div>
 
       {/* Quiet bottom-left legend key */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md">
+      <div className="pointer-events-none absolute bottom-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] z-10 flex items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md">
         {selection.kind === "brts-corridor" ? (
           <>
             <span className="inline-flex items-center gap-1.5 font-mono">

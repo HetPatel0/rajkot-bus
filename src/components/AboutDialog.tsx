@@ -85,10 +85,15 @@ export function AboutDialog({ open, onClose, meta, lang }: AboutDialogProps) {
       {/* Panel */}
       <div
         data-lenis-prevent
-        className="animate-sheet-in relative z-10 w-full max-w-[440px] max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-line bg-surface shadow-[0_20px_50px_-12px_rgba(0,0,0,0.28)]"
+        className="animate-sheet-in relative z-10 w-full max-w-[440px] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl border border-line bg-surface shadow-[0_20px_50px_-12px_rgba(0,0,0,0.28)]"
       >
+        {/* Subtle bottom-sheet grab handle on mobile */}
+        <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-9 rounded-full bg-line-strong" />
+        </div>
+
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-3.5 sm:py-4">
           <div className="flex items-center gap-2.5">
             <svg
               aria-hidden="true"
@@ -122,7 +127,7 @@ export function AboutDialog({ open, onClose, meta, lang }: AboutDialogProps) {
             type="button"
             onClick={onClose}
             aria-label={t.close}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink"
+            className="flex h-10 w-10 lg:h-8 lg:w-8 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
           >
             <X className="h-4 w-4" />
           </button>
@@ -154,16 +159,16 @@ export function AboutDialog({ open, onClose, meta, lang }: AboutDialogProps) {
                   <button
                     type="button"
                     onClick={handleCopy}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[11.5px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+                    className="inline-flex h-9 lg:h-7 items-center gap-1 rounded-md border border-line bg-surface px-3 lg:px-2.5 text-[12px] lg:text-[11.5px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
                   >
                     {copied ? (
                       <>
-                        <Check className="h-3 w-3 text-brts-text" />
+                        <Check className="h-3.5 w-3.5 lg:h-3 lg:w-3 text-brts-text" />
                         {t.copied}
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3 w-3" />
+                        <Copy className="h-3.5 w-3.5 lg:h-3 lg:w-3" />
                         {t.copy}
                       </>
                     )}
@@ -173,9 +178,9 @@ export function AboutDialog({ open, onClose, meta, lang }: AboutDialogProps) {
                     target="_blank"
                     rel="noreferrer"
                     aria-label={t.openLinkAria}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+                    className="inline-flex h-9 w-9 lg:h-7 lg:w-7 items-center justify-center rounded-md border border-line text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
                   >
-                    <ArrowUpRight className="h-3.5 w-3.5" />
+                    <ArrowUpRight className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
                   </a>
                 </>
               )}
@@ -265,7 +270,7 @@ export function AboutDialog({ open, onClose, meta, lang }: AboutDialogProps) {
         )}
 
         {/* Footer credits */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-canvas px-5 py-3 text-[11.5px] text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-canvas px-5 py-3 pb-safe sm:pb-3 text-[11.5px] text-muted">
           <span>
             {t.by}{" "}
             <a

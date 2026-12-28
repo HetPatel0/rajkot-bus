@@ -124,7 +124,7 @@ export function InstallPrompt({ lang }: InstallPromptProps) {
             <button
               type="button"
               onClick={handleInstall}
-              className="h-7 rounded-md bg-ink px-2.5 text-[11.5px] font-medium text-surface transition hover:opacity-90"
+              className="h-9 lg:h-7 rounded-md bg-ink px-3 lg:px-2.5 text-[12px] lg:text-[11.5px] font-medium text-surface transition hover:opacity-90 active:opacity-80"
             >
               {t.button}
             </button>
@@ -133,9 +133,9 @@ export function InstallPrompt({ lang }: InstallPromptProps) {
             type="button"
             onClick={dismiss}
             aria-label={t.dismissAria}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-faint transition hover:bg-surface-hover hover:text-ink"
+            className="flex h-9 w-9 lg:h-7 lg:w-7 items-center justify-center rounded-md text-faint transition hover:bg-surface-hover hover:text-ink active:bg-surface-hover"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
           </button>
         </div>
       </div>
