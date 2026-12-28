@@ -11,24 +11,15 @@ import {
   List,
   Map as MapIcon,
   MapPin,
-  RotateCcw,
   Star,
   WifiOff,
   X,
 } from "lucide-react";
+import { useGeolocation } from "@/hooks/useGeolocation";
+import { useReminders } from "@/hooks/useReminders";
+import { useTransitDataset } from "@/hooks/useTransitDataset";
+import { readStorageJson, writeStorageJson, writeStorageString } from "@/lib/storage";
 import { LANG_STORAGE_KEY, getMessages, type Lang } from "@/lib/i18n";
-import {
-  buildReminderId,
-  computeReminderLeadMin,
-  createBusReminder,
-  getNotificationPermission,
-  loadActiveReminders,
-  msUntilReminder,
-  requestNotificationPermission,
-  saveReminders,
-  showReminderNotification,
-  type BusReminder,
-} from "@/lib/reminders";
 import {
   buildSearchString,
   parseShareParams,
@@ -40,18 +31,16 @@ import {
   formatMinutes,
   getIstNowMinutes,
   getRoutesThroughStop,
-  haversineMeters,
-  hydrateDataset,
   resolveStopParam,
-  type GeoStatus,
   type Itinerary,
   type RouteInfo,
   type Stop,
-  type TransitDataset,
-  type UserLocation,
 } from "@/lib/transit";
+import { BrandMark } from "./BrandMark";
 import { InstallPrompt } from "./InstallPrompt";
 import { LanguageToggle } from "./LanguageToggle";
+import { MapCaptionOverlay } from "./MapCaptionOverlay";
+import { MapErrorBoundary } from "./MapErrorBoundary";
 import { PlanView, type SavedTrip } from "./PlanView";
 import { ThemeToggle, type Theme } from "./ThemeToggle";
 import type { MapSelection } from "./TransitMap";
@@ -120,27 +109,6 @@ const RECENT_STORAGE_KEY = "rajkot-bus:recent-pairs:v1";
 const SAVED_TRIPS_STORAGE_KEY = "rajkot-bus:saved-trips:v1";
 const THEME_STORAGE_KEY = "rajkot-bus:theme:v1";
 
-function BrandMark() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-[22px] w-[22px] shrink-0 rounded-[5px] dark:ring-1 dark:ring-white/15"
-    >
-      <rect width="24" height="24" rx="5" fill="#111110" />
-      <path
-        d="M6.5 15.75C9.5 15.75 9.75 8.25 13.25 8.25H17.5"
-        fill="none"
-        stroke="#ffffff"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-      />
-      <circle cx="6.5" cy="15.75" r="2" fill="#ffffff" />
-      <circle cx="17.5" cy="8.25" r="2" fill="#0d9488" />
-    </svg>
-  );
-}
-
 function SidebarSkeleton() {
   return (
     <div className="space-y-5 p-5 animate-pulse">
@@ -168,8 +136,9 @@ function SidebarSkeleton() {
 }
 
 export function RajkotBusApp() {
-  const [dataset, setDataset] = useState<TransitDataset | null>(null);
-  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const { dataset, errorDetail, retry: loadDataset } = useTransitDataset();
+  const { userPos, geoStatus, locating, locateTick, requestLocation } =
+    useGeolocation(dataset);
   const [tab, setTab] = useState<TabKey>("plan");
   const [nowMin, setNowMin] = useState<number>(() => getIstNowMinutes());
   const [isOffline, setIsOffline] = useState(false);
@@ -194,11 +163,7 @@ export function RajkotBusApp() {
   const handleToggleLang = useCallback((next: Lang) => {
     document.documentElement.lang = next;
     setLang(next);
-    try {
-      localStorage.setItem(LANG_STORAGE_KEY, next);
-    } catch {
-      // ignore
-    }
+    writeStorageString(LANG_STORAGE_KEY, next);
   }, []);
 
   // Lenis smooth scroll: lazy-load only on desktop with a fine pointer so mobile pays zero cost
@@ -227,29 +192,34 @@ export function RajkotBusApp() {
             autoRaf: true,
           });
           lenisRef.current = lenis;
+          lenis.resize();
         });
       }
     };
+
+    const ro =
+      typeof ResizeObserver !== "undefined" && railContentRef.current
+        ? new ResizeObserver(() => {
+            lenisRef.current?.resize();
+          })
+        : null;
+    if (ro && railContentRef.current) {
+      ro.observe(railContentRef.current);
+    }
 
     mountLenis();
     mq.addEventListener("change", mountLenis);
 
     return () => {
       cancelled = true;
+      ro?.disconnect();
       mq.removeEventListener("change", mountLenis);
       lenis?.destroy();
       lenisRef.current = null;
     };
   }, []);
 
-  // Scroll smoothly to top when switching top-level views
-  useEffect(() => {
-    if (lenisRef.current) {
-      lenisRef.current.scrollTo(0, { immediate: true });
-    } else if (railRef.current) {
-      railRef.current.scrollTop = 0;
-    }
-  }, [tab]);
+  // Scroll smoothly to top when switching top-level views or opening a route
 
   const handleToggleTheme = useCallback(
     (next: Theme, origin?: { x: number; y: number }) => {
@@ -258,11 +228,7 @@ export function RajkotBusApp() {
         // Immediately recolor the live WebGL map BEFORE View Transition takes the "new" snapshot
         mapThemeApplyRef.current?.(next);
         setTheme(next);
-        try {
-          localStorage.setItem(THEME_STORAGE_KEY, next);
-        } catch {
-          // ignore
-        }
+        writeStorageString(THEME_STORAGE_KEY, next);
         const meta = document.querySelector<HTMLMetaElement>("meta[name='theme-color']");
         if (meta) meta.content = next === "dark" ? "#111110" : "#ffffff";
       };
@@ -323,6 +289,14 @@ export function RajkotBusApp() {
   const [selectedItinerary, setSelectedItinerary] = useState<Itinerary | null>(null);
   const [selectedStopIdx, setSelectedStopIdx] = useState<number | null>(null);
   const [selectedRouteIdx, setSelectedRouteIdx] = useState<number | null>(null);
+  useEffect(() => {
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(0, { immediate: true });
+      lenisRef.current.resize();
+    } else if (railRef.current) {
+      railRef.current.scrollTop = 0;
+    }
+  }, [tab, selectedRouteIdx]);
   const [selectedDirection, setSelectedDirection] = useState<number>(0);
   const [explicitMapSelection, setExplicitMapSelection] = useState<MapSelection | null>(null);
   const [showBrtsCorridor, setShowBrtsCorridor] = useState(false);
@@ -330,97 +304,24 @@ export function RajkotBusApp() {
   const [mobileMapVisited, setMobileMapVisited] = useState(false);
   const urlHydratedRef = useRef(false);
 
-  const [userPos, setUserPos] = useState<UserLocation | null>(null);
-  const [geoStatus, setGeoStatus] = useState<GeoStatus>({ kind: "none" });
-  const [locating, setLocating] = useState(false);
-  const [locateTick, setLocateTick] = useState(0);
+  const {
+    reminders,
+    reminderNotice,
+    toggleReminder: handleToggleReminder,
+    dismissNotice: dismissReminderNotice,
+  } = useReminders(lang);
 
   const [favorites, setFavorites] = useState<number[]>([]);
   const [recentPairs, setRecentPairs] = useState<Array<{ from: string; to: string }>>([]);
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
-  const [reminders, setReminders] = useState<BusReminder[]>([]);
-  const [reminderNotice, setReminderNotice] = useState<{
-    title: string;
-    body: string;
-    stopIdx?: number;
-  } | null>(null);
-  const langRef = useRef<Lang>(lang);
-  langRef.current = lang;
-  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const loadDataset = useCallback(() => {
-    setErrorDetail(null);
-    fetch("/transit-data.json")
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((raw) => {
-        setDataset(hydrateDataset(raw));
-      })
-      .catch((err) => setErrorDetail(err instanceof Error ? err.message : String(err)));
-  }, []);
-
-  const requestLocation = useCallback(
-    (opts?: { flyTo?: boolean }) => {
-      if (typeof navigator === "undefined" || !navigator.geolocation) {
-        setGeoStatus({ kind: "unsupported" });
-        return;
-      }
-      setLocating(true);
-      setGeoStatus({ kind: "checking" });
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const next: UserLocation = {
-            lat: pos.coords.latitude,
-            lon: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-          };
-          setUserPos(next);
-          setLocating(false);
-          if (opts?.flyTo) {
-            setLocateTick((n) => n + 1);
-          }
-          if (dataset) {
-            let nearest = Infinity;
-            for (const s of dataset.stops) {
-              const d = haversineMeters(next.lat, next.lon, s.lat, s.lon);
-              if (d < nearest) nearest = d;
-            }
-            setGeoStatus(
-              nearest > 25000
-                ? { kind: "sorted-far", meters: nearest }
-                : { kind: "sorted-near" }
-            );
-          } else {
-            setGeoStatus({ kind: "sorted-near" });
-          }
-        },
-        () => {
-          setLocating(false);
-          setGeoStatus({ kind: "denied" });
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
-    },
-    [dataset]
-  );
 
   useEffect(() => {
-    try {
-      const savedFav = localStorage.getItem(FAV_STORAGE_KEY);
-      if (savedFav) setFavorites(JSON.parse(savedFav));
-      const savedRecent = localStorage.getItem(RECENT_STORAGE_KEY);
-      if (savedRecent) setRecentPairs(JSON.parse(savedRecent));
-      const savedDaily = localStorage.getItem(SAVED_TRIPS_STORAGE_KEY);
-      if (savedDaily) {
-        const parsed = JSON.parse(savedDaily);
-        if (Array.isArray(parsed)) setSavedTrips(parsed.slice(0, 8));
-      }
-      setReminders(loadActiveReminders(getIstNowMinutes()));
-    } catch {
-      // ignore storage errors
-    }
+    const savedFav = readStorageJson<number[]>(FAV_STORAGE_KEY, []);
+    if (Array.isArray(savedFav)) setFavorites(savedFav);
+    const savedRecent = readStorageJson<Array<{ from: string; to: string }>>(RECENT_STORAGE_KEY, []);
+    if (Array.isArray(savedRecent)) setRecentPairs(savedRecent);
+    const savedDaily = readStorageJson<SavedTrip[]>(SAVED_TRIPS_STORAGE_KEY, []);
+    if (Array.isArray(savedDaily)) setSavedTrips(savedDaily.slice(0, 8));
 
     const updateOnline = () => setIsOffline(!navigator.onLine);
     updateOnline();
@@ -456,8 +357,6 @@ export function RajkotBusApp() {
         })
         .catch(() => {});
     }
-
-    loadDataset();
 
     const syncNowMin = () => {
       if (document.hidden) return;
@@ -504,7 +403,6 @@ export function RajkotBusApp() {
         winWithIdle.cancelIdleCallback(idleId);
       }
       if (fallbackTimer) clearTimeout(fallbackTimer);
-      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
     };
@@ -514,107 +412,6 @@ export function RajkotBusApp() {
   useEffect(() => {
     if (tab === "map") setMobileMapVisited(true);
   }, [tab]);
-
-  // Schedule local departure reminder timers while the app/PWA stays open
-  useEffect(() => {
-    if (reminders.length === 0) return;
-    const timers: Array<ReturnType<typeof setTimeout>> = [];
-
-    for (const rem of reminders) {
-      const delayMs = msUntilReminder(rem);
-      const timerId = setTimeout(() => {
-        const curLang = langRef.current;
-        const msg = getMessages(curLang).reminders;
-        const stopLabel = localizeStopName(rem.stopName, curLang);
-        const title = msg.firedTitle(rem.routeShort);
-        const body = msg.firedBody(stopLabel, rem.leadMin, formatMinutes(rem.depMin));
-        const targetUrl = `/?stop=${encodeURIComponent(rem.stopName)}`;
-
-        void showReminderNotification(title, body, rem.id, targetUrl);
-        setReminderNotice({ title, body, stopIdx: rem.stopIdx });
-        if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-        noticeTimerRef.current = setTimeout(() => setReminderNotice(null), 15_000);
-
-        setReminders((prev) => {
-          const next = prev.filter((r) => r.id !== rem.id);
-          saveReminders(next);
-          return next;
-        });
-      }, delayMs);
-      timers.push(timerId);
-    }
-
-    return () => {
-      timers.forEach((id) => clearTimeout(id));
-    };
-  }, [reminders]);
-
-  const showTransientNotice = useCallback((title: string, body: string, stopIdx?: number) => {
-    setReminderNotice({ title, body, stopIdx });
-    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = setTimeout(() => setReminderNotice(null), 5500);
-  }, []);
-
-  const handleToggleReminder = useCallback(
-    (args: {
-      routeShort: string;
-      routeType: "BRTS" | "RMTS";
-      stopIdx: number;
-      stopName: string;
-      headsign: string;
-      depMin: number;
-      waitMin: number;
-    }) => {
-      const id = buildReminderId(args.routeShort, args.stopIdx, args.depMin);
-      const exists = reminders.some((r) => r.id === id);
-      if (exists) {
-        setReminders((prev) => {
-          const next = prev.filter((r) => r.id !== id);
-          saveReminders(next);
-          return next;
-        });
-        return;
-      }
-
-      const leadMin = computeReminderLeadMin(args.waitMin);
-      if (leadMin === null) return;
-
-      const reminder = createBusReminder({
-        routeShort: args.routeShort,
-        routeType: args.routeType,
-        stopIdx: args.stopIdx,
-        stopName: args.stopName,
-        headsign: args.headsign,
-        depMin: args.depMin,
-        leadMin,
-      });
-
-      setReminders((prev) => {
-        const next = [reminder, ...prev.filter((r) => r.id !== reminder.id)].slice(0, 12);
-        saveReminders(next);
-        return next;
-      });
-
-      const msg = getMessages(langRef.current).reminders;
-      const perm = getNotificationPermission();
-      if (perm === "default") {
-        void requestNotificationPermission().then((result) => {
-          showTransientNotice(
-            msg.setBanner(args.routeShort, leadMin, formatMinutes(reminder.notifyAtMin)),
-            result === "denied" ? msg.noteBlocked : msg.noteInApp,
-            args.stopIdx
-          );
-        });
-      } else {
-        showTransientNotice(
-          msg.setBanner(args.routeShort, leadMin, formatMinutes(reminder.notifyAtMin)),
-          perm === "denied" ? msg.noteBlocked : msg.noteInApp,
-          args.stopIdx
-        );
-      }
-    },
-    [reminders, showTransientNotice]
-  );
 
   // Keyboard shortcut: "/" focuses the active search input
   useEffect(() => {
@@ -638,11 +435,7 @@ export function RajkotBusApp() {
       const next = prev.includes(stopIdx)
         ? prev.filter((id) => id !== stopIdx)
         : [stopIdx, ...prev];
-      try {
-        localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      writeStorageJson(FAV_STORAGE_KEY, next);
       return next;
     });
   }, []);
@@ -729,11 +522,7 @@ export function RajkotBusApp() {
     setRecentPairs((prev) => {
       const filtered = prev.filter((p) => !(p.from === from && p.to === to));
       const next = [{ from, to }, ...filtered].slice(0, 3);
-      try {
-        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      writeStorageJson(RECENT_STORAGE_KEY, next);
       return next;
     });
   }, []);
@@ -743,11 +532,7 @@ export function RajkotBusApp() {
       const filtered = prev.filter((t) => !(t.from === trip.from && t.to === trip.to));
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const next = [{ ...trip, id }, ...filtered].slice(0, 8);
-      try {
-        localStorage.setItem(SAVED_TRIPS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      writeStorageJson(SAVED_TRIPS_STORAGE_KEY, next);
       return next;
     });
   }, []);
@@ -755,11 +540,7 @@ export function RajkotBusApp() {
   const handleRemoveSavedTrip = useCallback((id: string) => {
     setSavedTrips((prev) => {
       const next = prev.filter((t) => t.id !== id);
-      try {
-        localStorage.setItem(SAVED_TRIPS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      writeStorageJson(SAVED_TRIPS_STORAGE_KEY, next);
       return next;
     });
   }, []);
@@ -780,6 +561,18 @@ export function RajkotBusApp() {
     setShowStopRoutesIdx(null);
     setTab("routes");
   }, []);
+
+  const previewRouteOnMap = useCallback(
+    (routeIdx: number, direction = 0) => {
+      if (!dataset) return;
+      const route = dataset.routes[routeIdx];
+      if (!route) return;
+      setShowBrtsCorridor(false);
+      setShowStopRoutesIdx(null);
+      setExplicitMapSelection({ kind: "route", route, direction });
+    },
+    [dataset]
+  );
 
   const openItineraryOnMap = useCallback((itinerary: Itinerary) => {
     setSelectedItinerary(itinerary);
@@ -827,6 +620,7 @@ export function RajkotBusApp() {
     if (showStopRoutesIdx !== null && dataset) {
       return { kind: "stop-routes", stopIdx: showStopRoutesIdx };
     }
+    if (explicitMapSelection?.kind === "route") return explicitMapSelection;
     if (tab === "map" && explicitMapSelection) return explicitMapSelection;
     if (!dataset) return { kind: "none" };
     if (tab === "plan") {
@@ -1071,7 +865,7 @@ export function RajkotBusApp() {
           data-print-rail
           className="flex flex-col w-full bg-surface lg:w-[400px] xl:w-[432px] lg:shrink-0 lg:border-r lg:border-line lg:overflow-y-auto pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))] md:pb-0 print:pb-0"
         >
-          <div ref={railContentRef} className="flex min-h-full flex-col">
+          <div ref={railContentRef} className="flex min-h-full shrink-0 flex-col">
           {isOffline && (
             <div
               role="status"
@@ -1206,39 +1000,39 @@ export function RajkotBusApp() {
                     tab === "map" ? "block" : "hidden"
                   }`}
                 >
-                  <TransitMap
-                    dataset={dataset}
-                    selection={mapSelection}
-                    theme={theme}
-                    lang={lang}
-                    visible={tab === "map"}
-                    themeApplyRef={mapThemeApplyRef}
-                    onSelectStop={(s) => openStop(s.idx)}
-                    userPos={userPos}
-                    geoStatus={geoStatus}
-                    locating={locating}
-                    locateTick={locateTick}
-                    onRequestLocation={() => requestLocation({ flyTo: true })}
-                    onToggleBrtsCorridor={handleToggleBrtsCorridor}
-                  />
+                  <MapErrorBoundary>
+                    <TransitMap
+                      dataset={dataset}
+                      selection={mapSelection}
+                      theme={theme}
+                      lang={lang}
+                      visible={tab === "map"}
+                      themeApplyRef={mapThemeApplyRef}
+                      onSelectStop={(s) => openStop(s.idx)}
+                      onSelectRoute={openRoute}
+                      onPreviewRoute={previewRouteOnMap}
+                      userPos={userPos}
+                      geoStatus={geoStatus}
+                      locating={locating}
+                      locateTick={locateTick}
+                      onRequestLocation={() => requestLocation({ flyTo: true })}
+                      onToggleBrtsCorridor={handleToggleBrtsCorridor}
+                    />
+                  </MapErrorBoundary>
                   {mapCaption && (
-                    <div className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left,0px))] top-3 z-10 flex max-w-[calc(100%-13.5rem)] sm:max-w-[55%] items-center gap-1.5 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
-                      <span className="truncate">{mapCaption}</span>
-                      {mapSelection.kind !== "none" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowBrtsCorridor(false);
-                            setShowStopRoutesIdx(null);
-                            setExplicitMapSelection({ kind: "none" });
-                          }}
-                          aria-label={t.app.resetMapAria}
-                          className="pointer-events-auto -my-1 -mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    <MapCaptionOverlay
+                      variant="mobile"
+                      caption={mapCaption}
+                      showBackToAllBuses={explicitMapSelection?.kind === "route"}
+                      showReset={mapSelection.kind !== "none" && explicitMapSelection?.kind !== "route"}
+                      backLabel={t.map.simBackToAllBuses}
+                      resetAriaLabel={t.app.resetMapAria}
+                      onReset={() => {
+                        setShowBrtsCorridor(false);
+                        setShowStopRoutesIdx(null);
+                        setExplicitMapSelection({ kind: "none" });
+                      }}
+                    />
                   )}
                 </div>
               )}
@@ -1300,40 +1094,43 @@ export function RajkotBusApp() {
 
         {/* Right persistent vector map on desktop — mounts immediately in parallel with transit-data.json */}
         <section className="relative hidden lg:block lg:flex-1 min-w-0 print:hidden">
-          <TransitMap
-            dataset={dataset}
-            selection={mapSelection}
-            theme={theme}
-            lang={lang}
-            themeApplyRef={mapThemeApplyRef}
-            onSelectStop={(s) => openStop(s.idx)}
-            userPos={userPos}
-            geoStatus={geoStatus}
-            locating={locating}
-            locateTick={locateTick}
-            onRequestLocation={() => requestLocation({ flyTo: true })}
-            onToggleBrtsCorridor={handleToggleBrtsCorridor}
+          <MapErrorBoundary>
+            <TransitMap
+              dataset={dataset}
+              selection={mapSelection}
+              theme={theme}
+              lang={lang}
+              themeApplyRef={mapThemeApplyRef}
+              onSelectStop={(s) => openStop(s.idx)}
+              onSelectRoute={openRoute}
+              onPreviewRoute={previewRouteOnMap}
+              userPos={userPos}
+              geoStatus={geoStatus}
+              locating={locating}
+              locateTick={locateTick}
+              onRequestLocation={() => requestLocation({ flyTo: true })}
+              onToggleBrtsCorridor={handleToggleBrtsCorridor}
+            />
+          </MapErrorBoundary>
+          <MapCaptionOverlay
+            variant="desktop"
+            caption={mapCaption}
+            showBackToAllBuses={explicitMapSelection?.kind === "route"}
+            showReset={mapSelection.kind !== "none" && explicitMapSelection?.kind !== "route"}
+            backLabel={t.map.simBackToAllBuses}
+            resetAriaLabel={t.app.resetMapAria}
+            onReset={() => {
+              const wasBackToAll = explicitMapSelection?.kind === "route";
+              setShowBrtsCorridor(false);
+              setShowStopRoutesIdx(null);
+              setExplicitMapSelection({ kind: "none" });
+              if (!wasBackToAll) {
+                if (tab === "plan") setSelectedItinerary(null);
+                if (tab === "stops") setSelectedStopIdx(null);
+                if (tab === "routes") setSelectedRouteIdx(null);
+              }
+            }}
           />
-          <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[60%] items-center gap-2 rounded-md border border-line bg-surface/92 px-2.5 py-1.5 text-[11.5px] font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md">
-            <span className="truncate">{mapCaption}</span>
-            {mapSelection.kind !== "none" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowBrtsCorridor(false);
-                  setShowStopRoutesIdx(null);
-                  setExplicitMapSelection({ kind: "none" });
-                  if (tab === "plan") setSelectedItinerary(null);
-                  if (tab === "stops") setSelectedStopIdx(null);
-                  if (tab === "routes") setSelectedRouteIdx(null);
-                }}
-                aria-label={t.app.resetMapAria}
-                className="pointer-events-auto shrink-0 text-muted transition hover:text-ink"
-              >
-                <RotateCcw className="h-3 w-3" />
-              </button>
-            )}
-          </div>
         </section>
       </div>
 
@@ -1356,7 +1153,7 @@ export function RajkotBusApp() {
                   type="button"
                   onClick={() => {
                     openStop(reminderNotice.stopIdx!);
-                    setReminderNotice(null);
+                    dismissReminderNotice();
                   }}
                   className="mt-1 inline-flex min-h-[32px] lg:min-h-0 items-center text-[12px] lg:text-[11.5px] font-semibold text-brts-text hover:underline"
                 >
@@ -1367,7 +1164,7 @@ export function RajkotBusApp() {
           </div>
           <button
             type="button"
-            onClick={() => setReminderNotice(null)}
+            onClick={dismissReminderNotice}
             aria-label={t.reminders.dismissAria}
             className="-mr-1 -mt-1 flex h-9 w-9 lg:m-0 lg:h-6 lg:w-6 shrink-0 items-center justify-center rounded-md text-faint transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
           >

@@ -21,6 +21,7 @@
   --color-brts-text: var(--accent-brts-text);
   --color-brts-soft: var(--accent-brts-soft);
   --color-rmts: var(--accent-rmts);
+  --color-rmts-text: var(--accent-rmts-text);
   --color-rmts-soft: var(--accent-rmts-soft);
   --color-amber-soft: var(--accent-amber-soft);
   --color-amber-ink: var(--accent-amber-ink);
@@ -43,6 +44,7 @@
   --accent-brts-text: #0f766e;
   --accent-brts-soft: #e0f2ef;
   --accent-rmts: #1d4ed8;
+  --accent-rmts-text: #1d4ed8;
   --accent-rmts-soft: #edf2fe;
   --accent-amber-soft: #fbf3e4;
   --accent-amber-ink: #8a4b00;
@@ -74,6 +76,7 @@
   --accent-brts-text: #2dd4bf; /* ≥10:1 on #111110 */
   --accent-brts-soft: #0f2926;
   --accent-rmts: #2563eb; /* ≥5.2:1 with white badge text */
+  --accent-rmts-text: #60a5fa; /* ≥7:1 on #111110 */
   --accent-rmts-soft: #131e38;
   --accent-amber-soft: #2b1f0c;
   --accent-amber-ink: #f5b963;

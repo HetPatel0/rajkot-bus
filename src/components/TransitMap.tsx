@@ -2,9 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-import { Layers, LocateFixed } from "lucide-react";
+import { AlertTriangle, Layers, LocateFixed, Radio } from "lucide-react";
 import { getMessages, type Lang, type Messages } from "@/lib/i18n";
+import {
+  DEFAULT_SIM_OFFSET_MIN,
+  getActiveSimulatedBuses,
+  getIstNowFractionalMinutes,
+  getStopBusTiming,
+  type SimulatedBus,
+} from "@/lib/live-simulation";
 import { localizeStopName } from "@/lib/stops-gu";
 import positronStyleBase from "@/lib/map-styles/positron.json";
 import { applyMinimalMapTheme, applyOverlayTheme } from "@/lib/map-theme";
@@ -18,6 +24,7 @@ if (typeof window !== "undefined") {
 import {
   estimateWalkMinutes,
   formatDistance,
+  formatMinutes,
   getMainPattern,
   getRoutesThroughStop,
   haversineMeters,
@@ -137,6 +144,8 @@ interface TransitMapProps {
   dataset: TransitDataset | null;
   selection: MapSelection;
   onSelectStop?: (stop: Stop) => void;
+  onSelectRoute?: (routeIdx: number, direction: number) => void;
+  onPreviewRoute?: (routeIdx: number, direction: number) => void;
   className?: string;
   theme?: "light" | "dark";
   lang?: Lang;
@@ -318,10 +327,248 @@ function buildStopsGeo(dataset: TransitDataset): GeoJsonCollection {
   };
 }
 
+/**
+ * Draws a crisp top-down rectangular bus sprite pointing North (0° rotation).
+ * Sized so the route number sits centered directly on the bus rectangle, with
+ * a windshield, headlights, side mirrors, and nose chevron indicating heading.
+ */
+function registerBusRectIcon(
+  map: maplibregl.Map,
+  name: string,
+  bodyColor: string,
+  borderColor: string,
+  isDark: boolean
+) {
+  if (map.hasImage(name)) return;
+  const w = 64;
+  const h = 88;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Forward direction chevron above the bus nose
+  ctx.beginPath();
+  ctx.moveTo(w / 2, 2);
+  ctx.lineTo(w / 2 + 10, 13);
+  ctx.lineTo(w / 2 - 10, 13);
+  ctx.closePath();
+  ctx.fillStyle = bodyColor;
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  const rx = 11;
+  const ry = 16;
+  const bw = 42;
+  const bh = 64;
+  const r = 8;
+  const drawRoundRect = (x: number, y: number, width: number, height: number, radius: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + width - radius, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+    ctx.lineTo(x + width, y + height - radius);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    ctx.lineTo(x + radius, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  };
+
+  // Soft shadow
+  ctx.save();
+  ctx.shadowColor = isDark ? "rgba(0,0,0,0.55)" : "rgba(17,17,16,0.28)";
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetY = 2;
+  drawRoundRect(rx, ry, bw, bh, r);
+  ctx.fillStyle = bodyColor;
+  ctx.fill();
+  ctx.restore();
+
+  // Outer crisp border
+  drawRoundRect(rx, ry, bw, bh, r);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  // Side mirrors near front
+  ctx.fillStyle = borderColor;
+  ctx.fillRect(rx - 4, ry + 10, 4, 6);
+  ctx.fillRect(rx + bw, ry + 10, 4, 6);
+
+  // Front windshield (clearly marks front end of bus)
+  drawRoundRect(rx + 5, ry + 5, bw - 10, 10, 3);
+  ctx.fillStyle = isDark ? "rgba(255,255,255,0.88)" : "rgba(255,255,255,0.94)";
+  ctx.fill();
+
+  // Small headlight dots at nose corners
+  ctx.fillStyle = "#fef08a";
+  ctx.fillRect(rx + 5, ry + 1, 6, 2.5);
+  ctx.fillRect(rx + bw - 11, ry + 1, 6, 2.5);
+
+  // Rear window strip
+  drawRoundRect(rx + 8, ry + bh - 6.5, bw - 16, 3.2, 1.5);
+  ctx.fillStyle = "rgba(255,255,255,0.48)";
+  ctx.fill();
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  map.addImage(name, imgData, { pixelRatio: 2 });
+}
+
+function buildSimBusPopupNode(opts: {
+  bus: SimulatedBus;
+  dataset: TransitDataset;
+  lang: Lang;
+  mt: Messages["map"];
+  onViewRoute?: (routeIdx: number, direction: number) => void;
+}): HTMLElement {
+  const { bus, dataset, lang, mt, onViewRoute } = opts;
+  const prevStop = dataset.stops[bus.prevStopIdx];
+  const nextStop = dataset.stops[bus.nextStopIdx];
+  const destStop = dataset.stops[bus.destStopIdx];
+  const prevName = prevStop ? localizeStopName(prevStop.name, lang) : "";
+  const nextName = nextStop ? localizeStopName(nextStop.name, lang) : "";
+  const destStopName = destStop
+    ? localizeStopName(destStop.name, lang)
+    : bus.headsign
+    ? localizeStopName(bus.headsign, lang)
+    : nextName;
+  const headsignName = bus.headsign ? localizeStopName(bus.headsign, lang) : destStopName;
+
+  const root = document.createElement("div");
+  root.style.lineHeight = "1.35";
+  root.style.minWidth = "170px";
+  root.style.maxWidth = "min(260px, calc(100vw - 3rem))";
+
+  const top = document.createElement("div");
+  top.style.display = "flex";
+  top.style.alignItems = "center";
+  top.style.gap = "6px";
+
+  const badge = document.createElement("span");
+  badge.textContent = bus.route.short;
+  badge.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
+  badge.style.fontSize = "11px";
+  badge.style.fontWeight = "700";
+  badge.style.color = "#ffffff";
+  badge.style.padding = "1px 5px";
+  badge.style.borderRadius = "4px";
+  badge.style.backgroundColor = bus.route.type === "BRTS" ? "#0d736d" : "#1d4ed8";
+  top.appendChild(badge);
+
+  const typeLabel = document.createElement("span");
+  typeLabel.textContent = bus.route.type;
+  typeLabel.style.fontSize = "11px";
+  typeLabel.style.fontWeight = "600";
+  typeLabel.style.color = "var(--fg-muted)";
+  top.appendChild(typeLabel);
+  root.appendChild(top);
+
+  const dest = document.createElement("div");
+  dest.textContent = mt.simPopupTo(headsignName);
+  dest.style.marginTop = "4px";
+  dest.style.fontSize = "12.5px";
+  dest.style.fontWeight = "600";
+  dest.style.color = "var(--fg-ink)";
+  root.appendChild(dest);
+
+  if (prevName && nextName) {
+    const seg = document.createElement("div");
+    seg.textContent = mt.simPopupSegment(prevName, nextName);
+    seg.style.marginTop = "2px";
+    seg.style.fontSize = "11px";
+    seg.style.color = "var(--fg-muted)";
+    root.appendChild(seg);
+  }
+
+  if (prevName) {
+    const dep = document.createElement("div");
+    dep.textContent = mt.simPopupDepartedPrev(
+      prevName,
+      formatMinutes(bus.prevDepMin),
+      bus.prevDepAgoMin
+    );
+    dep.style.marginTop = "2px";
+    dep.style.fontSize = "10.5px";
+    dep.style.color = "var(--fg-muted)";
+    dep.style.fontVariantNumeric = "tabular-nums";
+    root.appendChild(dep);
+  }
+
+  if (nextName) {
+    const eta = document.createElement("div");
+    eta.textContent = mt.simPopupNextStop(
+      nextName,
+      bus.nextStopEtaMin,
+      formatMinutes(bus.nextArrMin)
+    );
+    eta.style.marginTop = "3px";
+    eta.style.fontSize = "11px";
+    eta.style.fontWeight = "600";
+    eta.style.color = "var(--fg-ink)";
+    eta.style.fontVariantNumeric = "tabular-nums";
+    root.appendChild(eta);
+  }
+
+  if (destStopName) {
+    const destEta = document.createElement("div");
+    destEta.textContent = mt.simPopupReachesDest(
+      destStopName,
+      bus.destEtaMin,
+      formatMinutes(bus.destArrivalMin)
+    );
+    destEta.style.marginTop = "2px";
+    destEta.style.fontSize = "11px";
+    destEta.style.fontWeight = "500";
+    destEta.style.color = "var(--accent-brts-text)";
+    destEta.style.fontVariantNumeric = "tabular-nums";
+    root.appendChild(destEta);
+  }
+
+  const disclaimer = document.createElement("div");
+  disclaimer.textContent = mt.simPopupDisclaimer();
+  disclaimer.style.marginTop = "4px";
+  disclaimer.style.fontSize = "10.5px";
+  disclaimer.style.color = "var(--fg-faint)";
+  root.appendChild(disclaimer);
+
+  if (onViewRoute) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = `${mt.simPopupViewRoute} →`;
+    btn.style.marginTop = "6px";
+    btn.style.display = "inline-flex";
+    btn.style.alignItems = "center";
+    btn.style.minHeight = "26px";
+    btn.style.fontSize = "12px";
+    btn.style.fontWeight = "600";
+    btn.style.color = "var(--accent-brts-text)";
+    btn.style.background = "transparent";
+    btn.style.border = "0";
+    btn.style.padding = "2px 0";
+    btn.style.cursor = "pointer";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onViewRoute(bus.routeIdx, bus.direction);
+    });
+    root.appendChild(btn);
+  }
+
+  return root;
+}
+
 export function TransitMap({
   dataset,
   selection,
   onSelectStop,
+  onSelectRoute,
+  onPreviewRoute,
   className = "h-full w-full",
   theme = "light",
   lang = "en",
@@ -348,16 +595,37 @@ export function TransitMap({
     }>
   >([]);
   const onSelectStopRef = useRef(onSelectStop);
-  onSelectStopRef.current = onSelectStop;
+  const onSelectRouteRef = useRef(onSelectRoute);
+  const onPreviewRouteRef = useRef(onPreviewRoute);
+  const simBusesByIdRef = useRef<Map<string, SimulatedBus>>(new Map());
+  const simPopupRef = useRef<maplibregl.Popup | null>(null);
+  const lastBusClickAtRef = useRef(0);
   const datasetRef = useRef(dataset);
-  datasetRef.current = dataset;
+  const selectionRef = useRef(selection);
   const themeRef = useRef(theme);
-  themeRef.current = theme;
   const langRef = useRef(lang);
-  langRef.current = lang;
   const prevLangRef = useRef<Lang>(lang);
-  const userPosRef = useRef<UserLocation | null>(userPos);
-  userPosRef.current = userPos;
+  const userPosRef = useRef(userPos);
+
+  useEffect(() => {
+    onSelectStopRef.current = onSelectStop;
+    onSelectRouteRef.current = onSelectRoute;
+    onPreviewRouteRef.current = onPreviewRoute;
+    datasetRef.current = dataset;
+    selectionRef.current = selection;
+    themeRef.current = theme;
+    langRef.current = lang;
+    userPosRef.current = userPos;
+  }, [
+    onSelectStop,
+    onSelectRoute,
+    onPreviewRoute,
+    dataset,
+    selection,
+    theme,
+    lang,
+    userPos,
+  ]);
   const mapReadyRef = useRef(false);
   const appliedStyleModeRef = useRef<MapStyleKey>("positron");
   const appliedDetailedThemeRef = useRef<"light" | "dark" | null>(null);
@@ -372,6 +640,8 @@ export function TransitMap({
   const [snappedStatus, setSnappedStatus] = useState<"idle" | "snapping" | "road" | "direct">("idle");
   const [webglErrorKind, setWebglErrorKind] = useState<"webgl" | "generic" | null>(null);
   const [locateClickedHere, setLocateClickedHere] = useState(false);
+  const [showSimBuses, setShowSimBuses] = useState(true);
+  const [simBusCount, setSimBusCount] = useState(0);
   const t = getMessages(lang).map;
 
   function installLayers(map: maplibregl.Map) {
@@ -525,6 +795,74 @@ export function TransitMap({
         },
       });
     }
+
+    registerBusRectIcon(map, "sim-bus-rect-brts-light", "#0d736d", "#ffffff", false);
+    registerBusRectIcon(map, "sim-bus-rect-rmts-light", "#1d4ed8", "#ffffff", false);
+    registerBusRectIcon(map, "sim-bus-rect-brts-dark", "#14b8a6", "#111110", true);
+    registerBusRectIcon(map, "sim-bus-rect-rmts-dark", "#3b82f6", "#111110", true);
+
+    if (!map.getSource("sim-buses")) {
+      map.addSource("sim-buses", { type: "geojson", data: EMPTY_FC });
+    }
+
+    // Generous invisible touch hitbox so tapping moving buses on mobile is effortless
+    if (!map.getLayer("sim-buses-hit")) {
+      map.addLayer({
+        id: "sim-buses-hit",
+        type: "circle",
+        source: "sim-buses",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 16, 13.5, 22, 16, 26],
+          "circle-color": "#000000",
+          "circle-opacity": 0,
+        },
+      });
+    }
+
+    if (!map.getLayer("sim-buses-body")) {
+      map.addLayer({
+        id: "sim-buses-body",
+        type: "symbol",
+        source: "sim-buses",
+        layout: {
+          "icon-image": [
+            "match",
+            ["get", "type"],
+            "BRTS",
+            isDark ? "sim-bus-rect-brts-dark" : "sim-bus-rect-brts-light",
+            isDark ? "sim-bus-rect-rmts-dark" : "sim-bus-rect-rmts-light",
+          ],
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 10.5, 0.72, 13.5, 1.0, 16, 1.2],
+          "icon-rotate": ["get", "bearing"],
+          "icon-rotation-alignment": "map",
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+      });
+    }
+
+    if (!map.getLayer("sim-buses-label")) {
+      map.addLayer({
+        id: "sim-buses-label",
+        type: "symbol",
+        source: "sim-buses",
+        minzoom: 10.8,
+        layout: {
+          "text-field": ["get", "short"],
+          "text-size": ["interpolate", ["linear"], ["zoom"], 10.8, 7.5, 13.5, 9.5, 16, 11],
+          "text-font": ["Noto Sans Bold", "Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-offset": [0, 0.1],
+          "text-anchor": "center",
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+        },
+        paint: {
+          "text-color": "#ffffff",
+          "text-halo-color": "rgba(0,0,0,0.45)",
+          "text-halo-width": 0.9,
+        },
+      });
+    }
   }
 
   // Initialize MapLibre GL immediately (without waiting for transit-data.json!)
@@ -579,12 +917,38 @@ export function TransitMap({
       const trips = Number(f.properties?.trips ?? 0);
       const currentLang = langRef.current;
       const mt = getMessages(currentLang).map;
+      let subtitle: string | undefined = trips
+        ? mt.busesPerDay(trips.toLocaleString())
+        : undefined;
+
+      // When viewing a route, show when the nearest active bus reaches or departed this stop
+      const sel = selectionRef.current;
+      const ds = datasetRef.current;
+      const stopIdx = Number(f.properties?.idx);
+      if (sel.kind === "route" && ds && Number.isFinite(stopIdx)) {
+        const pat = getMainPattern(ds, sel.route, sel.direction);
+        if (pat) {
+          const stopPos = pat.s.indexOf(stopIdx);
+          if (stopPos >= 0) {
+            const timing = getStopBusTiming(simBusesByIdRef.current.values(), pat.o[stopPos], {
+              routeIdx: sel.route.idx,
+              direction: pat.d,
+            });
+            if (timing?.kind === "arrives") {
+              subtitle = mt.stopHoverArrives(timing.etaMin, formatMinutes(timing.timeMin));
+            } else if (timing?.kind === "departed") {
+              subtitle = mt.stopHoverDeparted(timing.agoMin, formatMinutes(timing.timeMin));
+            }
+          }
+        }
+      }
+
       hoverPopup
         .setLngLat([lng, lat])
         .setDOMContent(
           buildPopupNode({
             title: localizeStopName(name, currentLang),
-            subtitle: trips ? mt.busesPerDay(trips.toLocaleString()) : undefined,
+            subtitle,
           })
         )
         .addTo(map);
@@ -596,6 +960,10 @@ export function TransitMap({
     };
 
     const handleStopClick = (e: maplibregl.MapLayerMouseEvent) => {
+      // Ignore stop clicks that fire on the same pointer tap as an overlapping bus marker
+      if (Date.now() - lastBusClickAtRef.current < 250) return;
+      simPopupRef.current?.remove();
+      simPopupRef.current = null;
       const idx = Number(e.features?.[0]?.properties?.idx);
       const s = datasetRef.current?.stops[idx];
       if (s) onSelectStopRef.current?.(s);
@@ -633,6 +1001,55 @@ export function TransitMap({
       map.on("click", layerId, handleStopClick);
     }
 
+    const handleBusEnter = () => {
+      map.getCanvas().style.cursor = "pointer";
+    };
+    const handleBusLeave = () => {
+      map.getCanvas().style.cursor = "";
+    };
+    const handleBusClick = (e: maplibregl.MapLayerMouseEvent) => {
+      e.originalEvent?.stopPropagation();
+      lastBusClickAtRef.current = Date.now();
+      const f = e.features?.[0];
+      const busId = String(f?.properties?.id ?? "");
+      const bus = simBusesByIdRef.current.get(busId);
+      const ds = datasetRef.current;
+      if (!bus || !ds) return;
+      const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
+      if (isDesktop && onSelectRouteRef.current) {
+        // Desktop split-screen: open the direct route in the sidebar AND highlight it on the map
+        onSelectRouteRef.current(bus.routeIdx, bus.direction);
+      } else {
+        // Mobile: preview the route right on the map tab so user stays oriented
+        onPreviewRouteRef.current?.(bus.routeIdx, bus.direction);
+      }
+      simPopupRef.current?.remove();
+      const popup = new maplibregl.Popup({ offset: 16, focusAfterOpen: false })
+        .setLngLat([bus.lon, bus.lat])
+        .setDOMContent(
+          buildSimBusPopupNode({
+            bus,
+            dataset: ds,
+            lang: langRef.current,
+            mt: getMessages(langRef.current).map,
+            onViewRoute: onSelectRouteRef.current
+              ? (rIdx, dir) => {
+                  popup.remove();
+                  onSelectRouteRef.current?.(rIdx, dir);
+                }
+              : undefined,
+          })
+        )
+        .addTo(map);
+      simPopupRef.current = popup;
+    };
+
+    for (const layerId of ["sim-buses-hit", "sim-buses-body", "sim-buses-label"]) {
+      map.on("mouseenter", layerId, handleBusEnter);
+      map.on("mouseleave", layerId, handleBusLeave);
+      map.on("click", layerId, handleBusClick);
+    }
+
     let resizeRaf: number | null = null;
     const resizeEl = containerRef.current;
     const resizeObserver = new ResizeObserver(() => {
@@ -663,13 +1080,14 @@ export function TransitMap({
       userPopupRef.current?.remove();
       userPopupRef.current = null;
       activePopupRef.current?.remove();
+      simPopupRef.current?.remove();
+      simPopupRef.current = null;
       popupRenderersRef.current = [];
       map.remove();
       mapRef.current = null;
       mapReadyRef.current = false;
       setMapReady(false);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Resize cleanly when a kept-mounted mobile map tab becomes visible again
@@ -1122,10 +1540,10 @@ export function TransitMap({
           viewDeparturesLabel: m.viewDepartures,
           onViewDepartures: jumpToStop,
         });
-      const startPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+      const startPopup = new maplibregl.Popup({ offset: 12, focusAfterOpen: false }).setDOMContent(
         renderStart(mt, curLang, curUser)
       );
-      const endPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+      const endPopup = new maplibregl.Popup({ offset: 12, focusAfterOpen: false }).setDOMContent(
         renderEnd(mt, curLang)
       );
       popupRenderersRef.current.push(
@@ -1292,10 +1710,10 @@ export function TransitMap({
           viewDeparturesLabel: m.viewDepartures,
           onViewDepartures: jumpToStop,
         });
-      const boardPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+      const boardPopup = new maplibregl.Popup({ offset: 12, focusAfterOpen: false }).setDOMContent(
         renderBoard(mt, curLang, curUser)
       );
-      const alightPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+      const alightPopup = new maplibregl.Popup({ offset: 12, focusAfterOpen: false }).setDOMContent(
         renderAlight(mt, curLang)
       );
       popupRenderersRef.current.push(
@@ -1329,7 +1747,7 @@ export function TransitMap({
             viewDeparturesLabel: m.viewDepartures,
             onViewDepartures: jumpToStop,
           });
-        const xferPopup = new maplibregl.Popup({ offset: 12 }).setDOMContent(
+        const xferPopup = new maplibregl.Popup({ offset: 12, focusAfterOpen: false }).setDOMContent(
           renderXfer(mt, curLang)
         );
         popupRenderersRef.current.push({ popup: xferPopup, usesUserPos: false, render: renderXfer });
@@ -1365,6 +1783,105 @@ export function TransitMap({
     }
   }, [dataset, selection, mapReady]);
 
+  // Smoothly animate running buses along their scheduled route segments
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const src = map.getSource("sim-buses") as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+
+    if (!dataset || !showSimBuses || !visible) {
+      if (!showSimBuses) {
+        src.setData(EMPTY_FC);
+        simBusesByIdRef.current.clear();
+        simPopupRef.current?.remove();
+        setSimBusCount(0);
+      }
+      return;
+    }
+
+    if (selection.kind === "none" || selection.kind === "stop" || selection.kind === "stop-routes") {
+      simPopupRef.current?.remove();
+      simPopupRef.current = null;
+    }
+
+    let routeIndices: ReadonlySet<number> | undefined;
+    let typeFilter: "ALL" | "BRTS" | "RMTS" = "ALL";
+    if (selection.kind === "brts-corridor") {
+      typeFilter = "BRTS";
+    } else if (selection.kind === "route") {
+      routeIndices = new Set([selection.route.idx]);
+    } else if (selection.kind === "itinerary") {
+      routeIndices = new Set(selection.itinerary.legs.map((l) => l.routeIdx));
+    } else if (selection.kind === "stop" || selection.kind === "stop-routes") {
+      routeIndices = new Set(
+        getRoutesThroughStop(dataset, selection.stopIdx).map((e) => e.route.idx)
+      );
+    }
+
+    const baseIstMin = getIstNowFractionalMinutes();
+    const basePerfMs = performance.now();
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const frameIntervalMs = prefersReduced ? 5000 : 66; // ~15 fps continuous glide on WebGL
+
+    let lastCount = -1;
+    let lastTickMs = -Infinity;
+    let rafId: number | null = null;
+    let cancelled = false;
+
+    const renderFrame = (perfNow: number) => {
+      const elapsedMin = (perfNow - basePerfMs) / 60000;
+      const nowMin = baseIstMin + elapsedMin;
+
+      const buses = getActiveSimulatedBuses(dataset, nowMin, {
+        offsetMin: DEFAULT_SIM_OFFSET_MIN,
+        routeIndices,
+        typeFilter,
+      });
+
+      const byId = new Map<string, SimulatedBus>();
+      const features: GeoJsonFeature[] = buses.map((bus) => {
+        byId.set(bus.id, bus);
+        return {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [bus.lon, bus.lat] },
+          properties: {
+            id: bus.id,
+            short: bus.route.short,
+            type: bus.route.type,
+            bearing: bus.bearing,
+          },
+        };
+      });
+
+      simBusesByIdRef.current = byId;
+      src.setData({ type: "FeatureCollection", features });
+      if (buses.length !== lastCount) {
+        lastCount = buses.length;
+        setSimBusCount(buses.length);
+      }
+    };
+
+    const tick = (perfNow: number) => {
+      if (cancelled) return;
+      if (document.visibilityState === "visible" && perfNow - lastTickMs >= frameIntervalMs) {
+        lastTickMs = perfNow;
+        renderFrame(perfNow);
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    renderFrame(basePerfMs);
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      cancelled = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [dataset, selection, mapReady, showSimBuses, visible]);
+
   if (webglErrorKind) {
     return (
       <div className={`flex items-center justify-center bg-surface-subtle p-6 text-center text-sm text-muted ${className}`}>
@@ -1377,9 +1894,27 @@ export function TransitMap({
     <div className={`map-loading-grid relative overflow-hidden ${className}`}>
       <div ref={containerRef} className="h-full w-full" aria-label={t.ariaLabel} />
 
-      {/* Swiss hairline map controls: BRTS corridor, My location, style toggle */}
-      <div className="pointer-events-none absolute right-[max(0.75rem,env(safe-area-inset-right,0px))] top-3 z-10 flex flex-col items-end gap-1.5">
-        <div className="flex items-center gap-1.5">
+      {/* Swiss hairline map controls: Live sim, BRTS corridor, My location, style toggle */}
+      <div className="pointer-events-none absolute right-[max(0.75rem,env(safe-area-inset-right,0px))] top-3 z-10 flex max-w-[calc(100vw-1.5rem)] flex-col items-end gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowSimBuses((v) => !v)}
+            aria-pressed={showSimBuses}
+            aria-label={t.simToggleAria}
+            title={t.simToggleTitle()}
+            className={`pointer-events-auto inline-flex h-10 lg:h-[30px] items-center gap-1 rounded-md border px-2.5 lg:px-2 text-[11.5px] lg:text-[11px] font-semibold shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition backdrop-blur-md active:opacity-85 ${
+              showSimBuses
+                ? "border-rmts bg-rmts text-white"
+                : "border-line bg-surface/92 text-ink hover:bg-surface"
+            }`}
+          >
+            <Radio
+              className={`h-3.5 w-3.5 lg:h-3 lg:w-3 ${showSimBuses ? "text-white" : "text-muted"}`}
+              strokeWidth={2}
+            />
+            <span>{t.simToggleLabel}</span>
+          </button>
           {onToggleBrtsCorridor && (
             <button
               type="button"
@@ -1457,46 +1992,63 @@ export function TransitMap({
         )}
       </div>
 
-      {/* Quiet bottom-left legend key */}
-      <div className="pointer-events-none absolute bottom-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] z-10 flex items-center gap-3 rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md">
-        {selection.kind === "brts-corridor" ? (
-          <>
-            <span className="inline-flex items-center gap-1.5 font-mono">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-full bg-[#0d736d] dark:bg-[#14b8a6]"
-              />
-              B1
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-mono">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-full bg-[#0369a1] dark:bg-[#38bdf8]"
-              />
-              B2
-            </span>
-          </>
-        ) : selection.kind === "stop-routes" && dataset ? (
-          <span>{t.stopRoutesLegend(getRoutesThroughStop(dataset, selection.stopIdx).length)}</span>
-        ) : (
-          <>
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brts" />
-              {selection.kind === "none" ? t.majorHub : "BRTS"}
-            </span>
-            {selection.kind === "none" ? (
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted" />
-                {t.stop}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rmts" />
-                RMTS
-              </span>
-            )}
-          </>
+      {/* Quiet bottom-left legend key + live simulation warning */}
+      <div className="pointer-events-none absolute bottom-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] z-10 flex max-w-[calc(100%-4.5rem)] flex-col items-start gap-1.5">
+        {showSimBuses && dataset && (
+          <div
+            role="note"
+            className="inline-flex items-center gap-1.5 rounded-md border border-amber-ink/30 bg-amber-soft/95 px-2.5 py-1 text-[10.5px] sm:text-[11px] font-medium leading-tight text-amber-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)] backdrop-blur-md"
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            <span>{t.simWarning}</span>
+          </div>
         )}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] font-medium text-muted shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md">
+          {selection.kind === "brts-corridor" ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 font-mono">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-[#0d736d] dark:bg-[#14b8a6]"
+                />
+                B1
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-[#0369a1] dark:bg-[#38bdf8]"
+                />
+                B2
+              </span>
+            </>
+          ) : selection.kind === "stop-routes" && dataset ? (
+            <span>{t.stopRoutesLegend(getRoutesThroughStop(dataset, selection.stopIdx).length)}</span>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brts" />
+                {selection.kind === "none" ? t.majorHub : "BRTS"}
+              </span>
+              {selection.kind === "none" ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-muted" />
+                  {t.stop}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rmts" />
+                  RMTS
+                </span>
+              )}
+            </>
+          )}
+          {showSimBuses && dataset && (
+            <span className="inline-flex items-center gap-1.5 border-l border-line pl-2.5 font-mono text-[10.5px] text-ink-secondary">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rmts" />
+              {t.simLegend(simBusCount)}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

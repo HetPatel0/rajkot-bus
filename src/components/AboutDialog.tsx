@@ -14,6 +14,7 @@ import {
 import { getMessages, type Lang } from "@/lib/i18n";
 import { PROJECT } from "@/lib/project";
 import { formatFeedDate, type TransitMeta } from "@/lib/transit";
+import { BrandMark } from "./BrandMark";
 
 interface AboutDialogProps {
   open: boolean;
@@ -95,22 +96,7 @@ export function AboutDialog({ open, onClose, meta, lang }: AboutDialogProps) {
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-3.5 sm:py-4">
           <div className="flex items-center gap-2.5">
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              className="h-6 w-6 shrink-0 rounded-[6px] dark:ring-1 dark:ring-white/15"
-            >
-              <rect width="24" height="24" rx="6" fill="#111110" />
-              <path
-                d="M6.5 15.75C9.5 15.75 9.75 8.25 13.25 8.25H17.5"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-              <circle cx="6.5" cy="15.75" r="1.9" fill="#ffffff" />
-              <circle cx="17.5" cy="8.25" r="1.9" fill="#0d9488" />
-            </svg>
+            <BrandMark size="md" />
             <div>
               <h2
                 id="about-dialog-title"

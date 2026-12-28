@@ -185,4 +185,17 @@ export function applyOverlayTheme(map: MapLibreMap, theme: "light" | "dark") {
   if (map.getLayer("walk-legs-line")) {
     map.setPaintProperty("walk-legs-line", "line-color", isDark ? "#cfcfc8" : "#3f3f3c");
   }
+  if (map.getLayer("sim-buses-body")) {
+    map.setLayoutProperty("sim-buses-body", "icon-image", [
+      "match",
+      ["get", "type"],
+      "BRTS",
+      isDark ? "sim-bus-rect-brts-dark" : "sim-bus-rect-brts-light",
+      isDark ? "sim-bus-rect-rmts-dark" : "sim-bus-rect-rmts-light",
+    ]);
+  }
+  if (map.getLayer("sim-buses-label")) {
+    map.setPaintProperty("sim-buses-label", "text-color", "#ffffff");
+    map.setPaintProperty("sim-buses-label", "text-halo-color", "rgba(0,0,0,0.45)");
+  }
 }
