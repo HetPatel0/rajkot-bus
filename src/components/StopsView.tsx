@@ -10,6 +10,7 @@ import {
   LocateFixed,
   Map as MapIcon,
   Navigation,
+  RefreshCw,
   Route as RouteIcon,
   Search,
   Star,
@@ -27,6 +28,8 @@ import {
   buildStopShareText,
 } from "@/lib/share";
 import { localizeStopName } from "@/lib/stops-gu";
+import { enrichLiveArrivals } from "@/lib/live-transit";
+import { useStopArrivals } from "@/lib/use-live-transit";
 import {
   estimateWalkMinutes,
   formatCountdown,
@@ -99,6 +102,7 @@ export function StopsView({
   const [query, setQuery] = useState("");
   const [depFilter, setDepFilter] = useState<"ALL" | "BRTS" | "RMTS">("ALL");
   const t = getMessages(lang).stops;
+  const tl = getMessages(lang).live;
 
   // Sort stops by distance only when dataset or userPos changes — never on search keystrokes
   const stopsByDistance = useMemo(() => {
@@ -164,6 +168,20 @@ export function StopsView({
     if (!activeStop) return [];
     return getStopDepartures(dataset, activeStop.idx, nowMin, depFilter, 40);
   }, [dataset, activeStop, nowMin, depFilter]);
+
+  const {
+    data: arrivalsData,
+    isLoading: liveLoading,
+    isRefreshing: liveRefreshing,
+    refresh: refreshLive,
+  } = useStopArrivals(activeStop, userPos, Boolean(activeStop));
+
+  const liveGroups = useMemo(() => {
+    if (!activeStop || !arrivalsData?.ok) return [];
+    const enriched = enrichLiveArrivals(dataset, arrivalsData.liveArrivals, activeStop.idx);
+    if (depFilter === "ALL") return enriched;
+    return enriched.filter((g) => (g.route ? g.route.type === depFilter : false));
+  }, [dataset, arrivalsData, activeStop, depFilter]);
 
   const stopShareUrl = useMemo(() => {
     if (!activeStop) return "";
@@ -352,6 +370,108 @@ export function StopsView({
           </span>
         </div>
 
+        {/* Live PIS arrival status & ETAs (falls back gracefully to GTFS schedule) */}
+        {liveLoading && !arrivalsData ? (
+          <div className="flex items-center gap-2 border-b border-line bg-canvas px-4 py-2 text-[11.5px] text-muted sm:px-5">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted" aria-hidden="true" />
+            <span>{tl.checkingLive}</span>
+          </div>
+        ) : arrivalsData && !arrivalsData.ok ? (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 border-b border-amber-ink/15 bg-amber-soft/60 px-4 py-2 text-[11.5px] text-amber-ink sm:px-5"
+          >
+            <span className="min-w-0">{tl.liveUnavailable}</span>
+            <button
+              type="button"
+              onClick={refreshLive}
+              disabled={liveRefreshing}
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-ink/25 px-2 py-1 text-[11px] font-medium transition hover:bg-amber-soft disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3 w-3 ${liveRefreshing ? "animate-spin" : ""}`} />
+              {tl.retry}
+            </button>
+          </div>
+        ) : arrivalsData?.ok ? (
+          <div className="border-b border-line bg-surface px-4 py-2.5 sm:px-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.02em] text-ink">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full bg-emerald-500 ${liveGroups.length > 0 ? "animate-pulse" : ""}`}
+                />
+                {liveGroups.length > 0 ? tl.liveArrivalsTitle : tl.liveBadge}
+              </span>
+              <span className="flex shrink-0 items-center gap-2 font-mono text-[10.5px] tabular-nums text-faint">
+                {arrivalsData.updatedAt ? tl.updatedAt(arrivalsData.updatedAt) : null}
+                <button
+                  type="button"
+                  onClick={refreshLive}
+                  disabled={liveRefreshing}
+                  aria-label={tl.refreshAria}
+                  title={tl.refreshAria}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded text-muted transition hover:bg-surface-subtle hover:text-ink disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3 w-3 ${liveRefreshing ? "animate-spin" : ""}`} />
+                </button>
+              </span>
+            </div>
+
+            {liveGroups.length > 0 ? (
+              <div className="mt-2 divide-y divide-line/60">
+                {liveGroups.map((g, gi) => (
+                  <div
+                    key={`${g.routeLongName}-${g.terminalStop}-${gi}`}
+                    className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (g.route) onOpenRoute(g.route.idx, g.direction ?? 0);
+                      }}
+                      disabled={!g.route}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left enabled:hover:opacity-80 disabled:cursor-default"
+                    >
+                      <RouteBadge
+                        short={g.route?.short ?? g.routeShort}
+                        type={g.route?.type ?? (g.routeShort.startsWith("B") ? "BRTS" : "RMTS")}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-[12.5px] font-medium text-ink">
+                          {localizeStopName(g.destination, lang)}
+                        </div>
+                        {g.etas[0]?.vehicleId && (
+                          <div className="font-mono text-[10.5px] text-faint">
+                            #{g.etas[0].vehicleId}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      {g.etas.slice(0, 3).map((eta, ei) => (
+                        <span
+                          key={`${eta.vehicleId ?? "na"}-${ei}`}
+                          title={eta.vehicleId ? `#${eta.vehicleId}` : undefined}
+                          className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[11.5px] font-semibold tabular-nums ${
+                            eta.etaMin <= 2
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                          }`}
+                        >
+                          {tl.etaMin(eta.etaMin)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-1 text-[11.5px] leading-snug text-muted">{tl.liveNoBuses}</p>
+            )}
+          </div>
+        ) : null}
+
         {/* Last bus / service ended banner */}
         {departures.length > 0 && departures.every((d) => d.nextDay) && (
           <div className="flex items-center gap-2 border-b border-amber-ink/15 bg-amber-soft px-4 py-2 text-[12px] font-medium text-amber-ink sm:px-5">
@@ -361,6 +481,10 @@ export function StopsView({
         )}
 
         {/* Departures */}
+        <div className="flex items-center justify-between border-b border-line bg-canvas px-4 py-1.5 text-[11px] font-medium text-faint sm:px-5">
+          <span>{tl.scheduledHeading}</span>
+          <span className="font-mono tabular-nums">{departures.length}</span>
+        </div>
         <div className="divide-y divide-line">
           {departures.length === 0 ? (
             <p className="px-5 py-10 text-center text-[13px] text-muted">
@@ -405,8 +529,8 @@ export function StopsView({
                       >
                         {d.nextDay ? t.tomorrow : formatCountdown(d.waitMin, lang)}
                       </div>
-                      <div className="font-mono text-[11px] text-faint">
-                        {formatMinutes(d.depMin)}
+                      <div className="font-mono text-[10.5px] text-faint">
+                        {tl.scheduleTag} · {formatMinutes(d.depMin)}
                       </div>
                     </div>
                   </button>

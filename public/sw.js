@@ -1,4 +1,4 @@
-const APP_CACHE = "rajkot-bus-next-v8";
+const APP_CACHE = "rajkot-bus-next-v9";
 const TILE_CACHE = "rajkot-bus-tiles-v1";
 const MAX_TILE_ENTRIES = 240;
 const TRIM_EVERY_WRITES = 20;
@@ -117,6 +117,9 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+
+  // Never intercept or cache live transit API proxy responses
+  if (url.pathname.startsWith("/api/")) return;
 
   // Navigation requests (including shareable query-string links): network-first,
   // falling back to the cached "/" app shell when offline.

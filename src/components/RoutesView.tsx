@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Map as MapIcon, Printer, Search } from "lucide-react";
+import { ArrowLeft, Map as MapIcon, Printer, RefreshCw, Search } from "lucide-react";
 import { trackRouteView } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
+import { getLongNamesForPatternIndices, getLongNamesForRouteShort } from "@/lib/live-transit";
+import { useLiveRouteBuses } from "@/lib/use-live-transit";
 import {
   DEFAULT_SIM_OFFSET_MIN,
   getActiveSimulatedBuses,
@@ -54,6 +56,7 @@ export function RoutesView({
   const [filter, setFilter] = useState<"ALL" | "BRTS" | "RMTS" | "FREQ">("ALL");
   const [simTick, setSimTick] = useState(0);
   const t = getMessages(lang).routes;
+  const tl = getMessages(lang).live;
 
   const counts = useMemo(
     () => ({
@@ -188,6 +191,28 @@ export function RoutesView({
     return { list: activePattern.t.slice(0, 6), nextDay: true };
   }, [activePattern, nowMin]);
 
+  const liveLongNames = useMemo(() => {
+    if (!activeRoute || !activePattern) return [];
+    const dirPatterns = activeRoute.patterns.filter(
+      (pIdx) => dataset.patterns[pIdx]?.d === activePattern.d
+    );
+    const mapped = getLongNamesForPatternIndices(dirPatterns);
+    return mapped.length > 0 ? mapped : getLongNamesForRouteShort(activeRoute.short);
+  }, [dataset, activeRoute, activePattern]);
+
+  const liveGps = useLiveRouteBuses(liveLongNames, Boolean(activeRoute && activePattern));
+
+  const liveStatusText =
+    liveGps.status === "loading"
+      ? tl.gpsChecking
+      : liveGps.status === "live"
+      ? tl.gpsOnRoute(liveGps.vehicles.length)
+      : liveGps.status === "empty"
+      ? tl.gpsNoBuses
+      : liveGps.isStaleData
+      ? tl.gpsLastKnown
+      : tl.gpsUnavailable;
+
   const routeShareUrl = useMemo(() => {
     if (!activeRoute) return "";
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -288,6 +313,76 @@ export function RoutesView({
               })}
             </div>
           )}
+
+          {/* Live AVLS GPS status for this route direction (real GPS, unlike schedule estimates below) */}
+          <div className="mt-3.5 rounded-lg border border-line bg-canvas/70 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11.5px] font-medium text-ink-secondary">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    liveGps.status === "live" && !liveGps.isStaleData
+                      ? "animate-pulse bg-emerald-500"
+                      : liveGps.status === "loading"
+                      ? "animate-pulse bg-muted"
+                      : liveGps.status === "empty"
+                      ? "bg-sky-500"
+                      : "bg-amber-500"
+                  }`}
+                />
+                <span className="truncate">{liveStatusText}</span>
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {liveGps.vehicles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenRouteOnMap(activeRoute, activePattern.d)}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-brts-text transition hover:bg-surface-subtle"
+                  >
+                    <MapIcon className="h-3 w-3" />
+                    {tl.viewBusesOnMap}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={liveGps.refresh}
+                  aria-label={tl.refreshAria}
+                  title={tl.refreshAria}
+                  className="inline-flex h-7 w-7 lg:h-6 lg:w-6 items-center justify-center rounded text-muted transition hover:bg-surface-subtle hover:text-ink"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+
+            {liveGps.vehicles.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {liveGps.vehicles.slice(0, 12).map((v) => {
+                  const stale = v.isStale || liveGps.isStaleData;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => onOpenRouteOnMap(activeRoute, activePattern.d)}
+                      title={v.id}
+                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition ${
+                        stale
+                          ? "border-amber-ink/25 bg-amber-soft text-amber-ink"
+                          : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      <span>{v.id}</span>
+                      {v.ac && (
+                        <span className="font-sans text-[9.5px] font-semibold uppercase opacity-80">
+                          {v.ac.toLowerCase() === "ac" ? tl.acLabel : tl.nonAcLabel}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {nextDepartures && nextDepartures.list.length > 0 && (
             <div className="mt-4 border-t border-line/70 pt-3">
