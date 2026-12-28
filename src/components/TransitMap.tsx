@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { AlertTriangle, Layers, LocateFixed, Radio } from "lucide-react";
 import { getMessages, type Lang, type Messages } from "@/lib/i18n";
@@ -14,6 +14,8 @@ import {
 import { localizeStopName } from "@/lib/stops-gu";
 import positronStyleBase from "@/lib/map-styles/positron.json";
 import { applyMinimalMapTheme, applyOverlayTheme } from "@/lib/map-theme";
+import type { LiveVehicle } from "@/lib/live-transit";
+import type { LiveGpsStatus } from "@/lib/use-live-transit";
 
 if (typeof window !== "undefined") {
   maplibregl.setWorkerUrl(
@@ -159,6 +161,9 @@ interface TransitMapProps {
   onToggleBrtsCorridor?: () => void;
   /** False when kept mounted inside a hidden mobile tab so ResizeObserver skips 0x0 frames. */
   visible?: boolean;
+  liveVehicles?: LiveVehicle[];
+  liveGpsStatus?: LiveGpsStatus;
+  liveGpsStale?: boolean;
 }
 
 type GeoJsonFeature = {
@@ -563,6 +568,86 @@ function buildSimBusPopupNode(opts: {
   return root;
 }
 
+function buildLiveVehiclesGeo(vehicles: LiveVehicle[], forceStale: boolean): GeoJsonCollection {
+  return {
+    type: "FeatureCollection",
+    features: vehicles.map((v) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [v.lng, v.lat] },
+      properties: {
+        id: v.id,
+        short: v.routeShort,
+        longName: v.routeLongName,
+        ac: v.ac ?? "",
+        stale: v.isStale || forceStale ? 1 : 0,
+        timestamp: v.timestamp ?? 0,
+      },
+    })),
+  };
+}
+
+function buildLiveBusPopupNode(
+  v: LiveVehicle,
+  forceStale: boolean,
+  lang: Lang
+): HTMLElement {
+  const tl = getMessages(lang).live;
+  const stale = v.isStale || forceStale;
+  const root = document.createElement("div");
+  root.style.lineHeight = "1.35";
+  root.style.minWidth = "130px";
+
+  const heading = document.createElement("div");
+  heading.style.display = "flex";
+  heading.style.alignItems = "center";
+  heading.style.gap = "6px";
+  heading.style.color = "var(--fg-ink)";
+
+  const badge = document.createElement("strong");
+  badge.style.fontSize = "12px";
+  badge.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
+  badge.style.color = stale ? "#b45309" : "#047857";
+  badge.textContent = v.routeShort;
+
+  const idSpan = document.createElement("span");
+  idSpan.style.fontWeight = "600";
+  idSpan.style.fontSize = "12px";
+  idSpan.textContent = `#${v.id}`;
+
+  heading.appendChild(badge);
+  heading.appendChild(idSpan);
+  root.appendChild(heading);
+
+  const status = document.createElement("div");
+  status.style.marginTop = "3px";
+  status.style.fontSize = "11px";
+  status.style.fontWeight = "500";
+  status.style.color = stale ? "#b45309" : "#059669";
+  status.textContent = stale ? tl.busPopupStale : tl.busPopupLive;
+  root.appendChild(status);
+
+  const meta: string[] = [];
+  if (v.ac) meta.push(v.ac.toLowerCase() === "ac" ? tl.acLabel : tl.nonAcLabel);
+  if (v.timestamp) {
+    const timeStr = new Date(v.timestamp).toLocaleTimeString(lang === "gu" ? "gu-IN" : "en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    meta.push(timeStr);
+  }
+  if (meta.length > 0) {
+    const sub = document.createElement("div");
+    sub.style.marginTop = "2px";
+    sub.style.fontSize = "11px";
+    sub.style.color = "var(--fg-muted)";
+    sub.style.fontVariantNumeric = "tabular-nums";
+    sub.textContent = meta.join(" · ");
+    root.appendChild(sub);
+  }
+
+  return root;
+}
+
 export function TransitMap({
   dataset,
   selection,
@@ -580,10 +665,17 @@ export function TransitMap({
   onRequestLocation,
   onToggleBrtsCorridor,
   visible = true,
+  liveVehicles = [],
+  liveGpsStatus = "idle",
+  liveGpsStale = false,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const busPopupRef = useRef<maplibregl.Popup | null>(null);
+  const busPopupIdRef = useRef<string | null>(null);
+  const liveVehiclesRef = useRef<LiveVehicle[]>(liveVehicles);
+  const liveGpsStaleRef = useRef(liveGpsStale);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const userPopupRef = useRef<maplibregl.Popup | null>(null);
   const activePopupRef = useRef<maplibregl.Popup | null>(null);
@@ -634,6 +726,17 @@ export function TransitMap({
   const lastLocateTickRef = useRef(locateTick);
   const allStopsGeoRef = useRef<GeoJsonCollection>(EMPTY_FC);
   const allStopsDatasetRef = useRef<TransitDataset | null>(null);
+  const liveBusesGeo = useMemo(
+    () => buildLiveVehiclesGeo(liveVehicles, liveGpsStale),
+    [liveVehicles, liveGpsStale]
+  );
+  const liveBusesGeoRef = useRef<GeoJsonCollection>(liveBusesGeo);
+
+  useEffect(() => {
+    liveVehiclesRef.current = liveVehicles;
+    liveGpsStaleRef.current = liveGpsStale;
+    liveBusesGeoRef.current = liveBusesGeo;
+  }, [liveVehicles, liveGpsStale, liveBusesGeo]);
 
   const [styleKey, setStyleKey] = useState<MapStyleKey>("positron");
   const [mapReady, setMapReady] = useState(false);
@@ -643,6 +746,7 @@ export function TransitMap({
   const [showSimBuses, setShowSimBuses] = useState(true);
   const [simBusCount, setSimBusCount] = useState(0);
   const t = getMessages(lang).map;
+  const tl = getMessages(lang).live;
 
   function installLayers(map: maplibregl.Map) {
     const isDark = themeRef.current === "dark";
@@ -863,6 +967,70 @@ export function TransitMap({
         },
       });
     }
+
+    if (!map.getSource("live-buses")) {
+      map.addSource("live-buses", { type: "geojson", data: liveBusesGeoRef.current });
+    }
+
+    if (!map.getLayer("live-buses-halo")) {
+      map.addLayer({
+        id: "live-buses-halo",
+        type: "circle",
+        source: "live-buses",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 12, 15, 20],
+          "circle-color": [
+            "case",
+            ["==", ["get", "stale"], 1],
+            "#f59e0b",
+            isDark ? "#10b981" : "#059669",
+          ],
+          "circle-blur": 0.55,
+          "circle-opacity": 0.28,
+        },
+      });
+    }
+
+    if (!map.getLayer("live-buses-circle")) {
+      map.addLayer({
+        id: "live-buses-circle",
+        type: "circle",
+        source: "live-buses",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10.5, 5.5, 15, 8],
+          "circle-color": [
+            "case",
+            ["==", ["get", "stale"], 1],
+            "#f59e0b",
+            isDark ? "#10b981" : "#059669",
+          ],
+          "circle-stroke-color": stroke,
+          "circle-stroke-width": 2,
+        },
+      });
+    }
+
+    if (!map.getLayer("live-buses-label")) {
+      map.addLayer({
+        id: "live-buses-label",
+        type: "symbol",
+        source: "live-buses",
+        minzoom: 12,
+        layout: {
+          "text-field": ["get", "short"],
+          "text-size": 10.5,
+          "text-font": ["Noto Sans Bold", "Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-offset": [0, -1.35],
+          "text-anchor": "bottom",
+          "text-max-width": 8,
+        },
+        paint: {
+          "text-color": isDark ? "#6ee7b7" : "#047857",
+          "text-halo-color": stroke,
+          "text-halo-width": 1.8,
+        },
+      });
+    }
   }
 
   // Initialize MapLibre GL immediately (without waiting for transit-data.json!)
@@ -908,7 +1076,17 @@ export function TransitMap({
       offset: 10,
     });
 
+    const isOverLiveBus = (point: maplibregl.PointLike): boolean => {
+      if (!map.getLayer("live-buses-circle")) return false;
+      return map.queryRenderedFeatures(point, { layers: ["live-buses-circle"] }).length > 0;
+    };
+
     const handleStopEnter = (e: maplibregl.MapLayerMouseEvent) => {
+      if (isOverLiveBus(e.point)) {
+        map.getCanvas().style.cursor = "pointer";
+        hoverPopup.remove();
+        return;
+      }
       const f = e.features?.[0];
       if (!f || f.geometry.type !== "Point") return;
       map.getCanvas().style.cursor = "pointer";
@@ -960,6 +1138,7 @@ export function TransitMap({
     };
 
     const handleStopClick = (e: maplibregl.MapLayerMouseEvent) => {
+      if (isOverLiveBus(e.point)) return;
       // Ignore stop clicks that fire on the same pointer tap as an overlapping bus marker
       if (Date.now() - lastBusClickAtRef.current < 250) return;
       simPopupRef.current?.remove();
@@ -1008,6 +1187,7 @@ export function TransitMap({
       map.getCanvas().style.cursor = "";
     };
     const handleBusClick = (e: maplibregl.MapLayerMouseEvent) => {
+      if (isOverLiveBus(e.point)) return;
       e.originalEvent?.stopPropagation();
       lastBusClickAtRef.current = Date.now();
       const f = e.features?.[0];
@@ -1050,6 +1230,54 @@ export function TransitMap({
       map.on("click", layerId, handleBusClick);
     }
 
+    const busPopup = new maplibregl.Popup({ offset: 14, closeButton: true, focusAfterOpen: false });
+    busPopupRef.current = busPopup;
+
+    const openBusPopup = (vehicle: LiveVehicle) => {
+      simPopupRef.current?.remove();
+      simPopupRef.current = null;
+      busPopupIdRef.current = vehicle.id;
+      busPopup
+        .setLngLat([vehicle.lng, vehicle.lat])
+        .setDOMContent(
+          buildLiveBusPopupNode(vehicle, liveGpsStaleRef.current, langRef.current)
+        )
+        .addTo(map);
+    };
+
+    const handleLiveBusClick = (e: maplibregl.MapLayerMouseEvent) => {
+      e.originalEvent?.stopPropagation();
+      lastBusClickAtRef.current = Date.now();
+      const f = e.features?.[0];
+      if (!f || f.geometry.type !== "Point") return;
+      const id = String(f.properties?.id ?? "");
+      const v = liveVehiclesRef.current.find((item) => item.id === id);
+      if (v) {
+        openBusPopup(v);
+        return;
+      }
+      const [lng, lat] = f.geometry.coordinates as [number, number];
+      openBusPopup({
+        id,
+        lat,
+        lng,
+        bearing: null,
+        ac: f.properties?.ac ? String(f.properties.ac) : null,
+        routeLongName: String(f.properties?.longName ?? ""),
+        routeShort: String(f.properties?.short ?? ""),
+        patternIdx: null,
+        direction: null,
+        timestamp: Number(f.properties?.timestamp) || null,
+        isStale: Number(f.properties?.stale) === 1,
+      });
+    };
+
+    for (const layerId of ["live-buses-circle", "live-buses-label"]) {
+      map.on("mouseenter", layerId, handleBusEnter);
+      map.on("mouseleave", layerId, handleBusLeave);
+      map.on("click", layerId, handleLiveBusClick);
+    }
+
     let resizeRaf: number | null = null;
     const resizeEl = containerRef.current;
     const resizeObserver = new ResizeObserver(() => {
@@ -1082,6 +1310,9 @@ export function TransitMap({
       activePopupRef.current?.remove();
       simPopupRef.current?.remove();
       simPopupRef.current = null;
+      busPopup.remove();
+      busPopupRef.current = null;
+      busPopupIdRef.current = null;
       popupRenderersRef.current = [];
       map.remove();
       mapRef.current = null;
@@ -1110,6 +1341,28 @@ export function TransitMap({
     const src = map.getSource("all-stops") as maplibregl.GeoJSONSource | undefined;
     src?.setData(allStopsGeoRef.current);
   }, [dataset, mapReady]);
+
+  // Sync live AVLS bus positions into the live-buses source and keep any open bus popup attached
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const src = map.getSource("live-buses") as maplibregl.GeoJSONSource | undefined;
+    src?.setData(liveBusesGeoRef.current);
+
+    const popup = busPopupRef.current;
+    const openId = busPopupIdRef.current;
+    if (popup && openId) {
+      if (!popup.isOpen()) {
+        busPopupIdRef.current = null;
+      } else {
+        const current = liveVehicles.find((v) => v.id === openId);
+        if (current) {
+          popup.setLngLat([current.lng, current.lat]);
+          popup.setDOMContent(buildLiveBusPopupNode(current, liveGpsStale, lang));
+        }
+      }
+    }
+  }, [liveVehicles, liveGpsStale, lang, mapReady]);
 
   // Keep major-hub map labels synced with the active UI language
   useEffect(() => {
@@ -1977,6 +2230,39 @@ export function TransitMap({
               : snappedStatus === "road"
               ? t.roadPath
               : t.directLine}
+          </span>
+        )}
+
+        {liveGpsStatus !== "idle" && (
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium shadow-[0_1px_3px_rgb(0_0_0/0.06)] backdrop-blur-md ${
+              liveGpsStatus === "unavailable"
+                ? "border-amber-ink/25 bg-amber-soft/95 text-amber-ink"
+                : "border-line bg-surface/92 text-muted"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                liveGpsStatus === "live"
+                  ? "animate-pulse bg-emerald-500"
+                  : liveGpsStatus === "loading"
+                  ? "animate-pulse bg-muted"
+                  : liveGpsStatus === "empty"
+                  ? "bg-sky-500"
+                  : "bg-amber-500"
+              }`}
+            />
+            {liveGpsStatus === "loading"
+              ? tl.mapLiveChecking
+              : liveGpsStatus === "live"
+              ? tl.mapLiveCount(liveVehicles.length)
+              : liveGpsStatus === "empty"
+              ? tl.mapLiveEmpty
+              : liveGpsStale || liveVehicles.length > 0
+              ? tl.mapLiveLastKnown
+              : tl.mapLiveUnavailable}
           </span>
         )}
 

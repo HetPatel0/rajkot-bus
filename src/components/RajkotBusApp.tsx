@@ -27,6 +27,8 @@ import {
 } from "@/lib/share";
 import { localizeStopName } from "@/lib/stops-gu";
 import { PROJECT } from "@/lib/project";
+import { getLongNamesForPatternIndices, getLongNamesForRouteShort } from "@/lib/live-transit";
+import { useLiveRouteBuses } from "@/lib/use-live-transit";
 import {
   formatMinutes,
   getIstNowMinutes,
@@ -656,6 +658,44 @@ export function RajkotBusApp() {
     selectedDirection,
   ]);
 
+  const [isDesktopViewport, setIsDesktopViewport] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktopViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const mapLiveLongNames = useMemo(() => {
+    if (mapSelection.kind === "route") {
+      const dirPatterns = mapSelection.route.patterns.filter(
+        (pIdx) => dataset?.patterns[pIdx]?.d === mapSelection.direction
+      );
+      const mapped = getLongNamesForPatternIndices(dirPatterns);
+      return mapped.length > 0 ? mapped : getLongNamesForRouteShort(mapSelection.route.short);
+    }
+    if (mapSelection.kind === "itinerary") {
+      const patternIdxs = mapSelection.itinerary.legs.map((l) => l.patternIdx);
+      const mapped = getLongNamesForPatternIndices(patternIdxs);
+      if (mapped.length > 0) return mapped;
+      return Array.from(
+        new Set(mapSelection.itinerary.legs.flatMap((l) => getLongNamesForRouteShort(l.route.short)))
+      );
+    }
+    if (mapSelection.kind === "brts-corridor") {
+      return Array.from(
+        new Set([...getLongNamesForRouteShort("B1"), ...getLongNamesForRouteShort("B2")])
+      );
+    }
+    return [];
+  }, [mapSelection, dataset]);
+
+  const mapLiveGps = useLiveRouteBuses(
+    mapLiveLongNames,
+    mapLiveLongNames.length > 0 && (tab === "map" || isDesktopViewport)
+  );
+
   const brtsStopCount = useMemo(() => {
     if (!dataset) return 0;
     const unique = new Set<number>();
@@ -1017,6 +1057,9 @@ export function RajkotBusApp() {
                       locateTick={locateTick}
                       onRequestLocation={() => requestLocation({ flyTo: true })}
                       onToggleBrtsCorridor={handleToggleBrtsCorridor}
+                      liveVehicles={mapLiveGps.vehicles}
+                      liveGpsStatus={mapLiveGps.status}
+                      liveGpsStale={mapLiveGps.isStaleData}
                     />
                   </MapErrorBoundary>
                   {mapCaption && (
@@ -1110,6 +1153,9 @@ export function RajkotBusApp() {
               locateTick={locateTick}
               onRequestLocation={() => requestLocation({ flyTo: true })}
               onToggleBrtsCorridor={handleToggleBrtsCorridor}
+              liveVehicles={mapLiveGps.vehicles}
+              liveGpsStatus={mapLiveGps.status}
+              liveGpsStale={mapLiveGps.isStaleData}
             />
           </MapErrorBoundary>
           <MapCaptionOverlay

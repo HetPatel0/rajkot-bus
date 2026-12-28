@@ -9,7 +9,7 @@
     "start": "node node_modules/next/dist/bin/next start",
     "lint": "eslint .",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
-    "test": "node node_modules/tsx/dist/cli.mjs --test tests/features.test.ts",
+    "test": "node node_modules/tsx/dist/cli.mjs --test tests/features.test.ts tests/live-transit.test.ts",
     "data:build": "python3 scripts/build_data.py"
   },
   "dependencies": {

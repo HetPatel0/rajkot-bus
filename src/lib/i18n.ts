@@ -238,6 +238,38 @@ export interface Messages {
     stopHoverArrives: (min: number, time: string) => string;
     stopHoverDeparted: (agoMin: number, time: string) => string;
   };
+  live: {
+    liveArrivalsTitle: string;
+    liveBadge: string;
+    scheduledHeading: string;
+    scheduleTag: string;
+    checkingLive: string;
+    liveNoBuses: string;
+    liveUnavailable: string;
+    updatedAt: (time: string) => string;
+    refreshAria: string;
+    retry: string;
+    etaMin: (min: number) => string;
+    etaDueNow: string;
+    chartrFrequencyTitle: string;
+    chartrHeadway: (min: number) => string;
+    gpsOnRoute: (count: number) => string;
+    gpsChecking: string;
+    gpsNoBuses: string;
+    gpsUnavailable: string;
+    gpsLastKnown: string;
+    gpsStaleTag: string;
+    viewBusesOnMap: string;
+    mapLiveCount: (count: number) => string;
+    mapLiveEmpty: string;
+    mapLiveUnavailable: string;
+    mapLiveLastKnown: string;
+    mapLiveChecking: string;
+    busPopupStale: string;
+    busPopupLive: string;
+    acLabel: string;
+    nonAcLabel: string;
+  };
   reminders: {
     noteInApp: string;
     noteBlocked: string;
@@ -316,7 +348,7 @@ const en: Messages = {
     mapCaptionFallback: "Rajkot · RMTS & BRTS",
     mapCaptionCounts: (stops, routes) => `${stops} stops · ${routes} routes`,
     resetMapAria: "Reset map view",
-    footerScheduled: "Scheduled times · no live GPS",
+    footerScheduled: "GTFS schedule · Live ETAs & GPS when online",
   },
   autocomplete: {
     clear: (fieldLabel) => `Clear ${fieldLabel}`,
@@ -458,7 +490,7 @@ const en: Messages = {
     stopsCount: (count) => `${count} stop${count === 1 ? "" : "s"}`,
     totalDuration: (min) => `~${min} min total`,
     offsetMin: (min) => `+${min}m`,
-    runningNowHeading: () => "Running now",
+    runningNowHeading: () => "Scheduled running (estimate)",
     runningNowCount: (count) => `${count} active`,
     betweenStops: (fromName, toName) => `${fromName} → ${toName}`,
     departedPrev: (stopName, time, agoMin) =>
@@ -516,9 +548,9 @@ const en: Messages = {
     stopRoutesCaption: (stopName, count) =>
       `${stopName} · ${count} route${count === 1 ? "" : "s"}`,
     stopRoutesLegend: (count) => `${count} serving route${count === 1 ? "" : "s"}`,
-    simToggleLabel: "Live buses",
+    simToggleLabel: "Schedule buses",
     simToggleAria: "Toggle running buses on map",
-    simToggleTitle: () => "Show running buses based on schedule",
+    simToggleTitle: () => "Show schedule-estimated buses on map (not live GPS)",
     simLegend: (count) => `${count} running`,
     simWarning: "Estimated from schedule · not live GPS",
     simPopupTo: (headsign) => `To ${headsign}`,
@@ -540,6 +572,38 @@ const en: Messages = {
       min <= 0 ? `Bus arriving now (${time})` : `Bus reaches in ~${min}m (${time})`,
     stopHoverDeparted: (agoMin, time) =>
       agoMin <= 0 ? `Bus just departed (${time})` : `Bus departed ${agoMin}m ago (${time})`,
+  },
+  live: {
+    liveArrivalsTitle: "Live arrivals (Chartr)",
+    liveBadge: "LIVE",
+    scheduledHeading: "Scheduled departures (timetable)",
+    scheduleTag: "Schedule",
+    checkingLive: "Checking live arrivals…",
+    liveNoBuses: "Live board connected — no tracked buses reporting right now. Scheduled times below.",
+    liveUnavailable: "Live arrivals unavailable right now — showing scheduled times.",
+    updatedAt: (time) => `Updated ${time}`,
+    refreshAria: "Refresh live arrivals",
+    retry: "Retry",
+    etaMin: (min) => (min <= 0 ? "Now" : `${min} min`),
+    etaDueNow: "Arriving",
+    chartrFrequencyTitle: "Chartr frequency estimate",
+    chartrHeadway: (min) => `~${min} min freq`,
+    gpsOnRoute: (count) => `Chartr live GPS: ${count} bus${count === 1 ? "" : "es"} on this direction`,
+    gpsChecking: "Checking Chartr live GPS…",
+    gpsNoBuses: "Chartr live GPS online — no buses reporting positions right now.",
+    gpsUnavailable: "Chartr live GPS unavailable — scheduled times shown.",
+    gpsLastKnown: "Chartr live GPS interrupted — showing last known positions.",
+    gpsStaleTag: "Last known",
+    viewBusesOnMap: "View on map",
+    mapLiveCount: (count) => `Chartr GPS · ${count} live bus${count === 1 ? "" : "es"}`,
+    mapLiveEmpty: "Chartr GPS · no buses reporting",
+    mapLiveUnavailable: "Chartr live GPS offline",
+    mapLiveLastKnown: "Chartr GPS · last known",
+    mapLiveChecking: "Locating Chartr GPS buses…",
+    busPopupStale: "Last reported position (stale)",
+    busPopupLive: "Live GPS position (Chartr)",
+    acLabel: "AC",
+    nonAcLabel: "Non-AC",
   },
   reminders: {
     noteInApp: "Reminders fire while Rajkot Bus stays open.",
@@ -564,7 +628,7 @@ const en: Messages = {
     close: "Close",
     subtitle: "RMTS & BRTS city transit guide",
     summary:
-      "Minimal, offline-ready route planner and schedule guide for Rajkot's RMTS & BRTS city buses. Built as a fast, static web app with no accounts, ads, or backend tracking.",
+      "Minimal, offline-ready route planner and schedule guide for Rajkot's RMTS & BRTS city buses, with live ETAs and GPS positions via Chartr when online. No accounts or ads.",
     appLink: "App link",
     currentDeployment: "Current deployment",
     copy: "Copy",
@@ -580,7 +644,7 @@ const en: Messages = {
     dailyTrips: "Daily trips",
     feedWindow: "Feed window",
     liveGps: "Live bus GPS",
-    scheduledOnly: "Scheduled times only",
+    scheduledOnly: "Chartr PIS ETAs & GPS (when online)",
     by: "By",
     licenseLabel: (license) => `${license} License`,
   },
@@ -622,7 +686,7 @@ const gu: Messages = {
     mapCaptionFallback: "રાજકોટ · RMTS અને BRTS",
     mapCaptionCounts: (stops, routes) => `${stops} સ્ટોપ · ${routes} રૂટ`,
     resetMapAria: "નકશો રીસેટ કરો",
-    footerScheduled: "સમયપત્રક મુજબ · લાઇવ GPS નથી",
+    footerScheduled: "GTFS સમયપત્રક · ઉપલબ્ધ હોય ત્યારે લાઇવ માહિતી",
   },
   autocomplete: {
     clear: (fieldLabel) => `${fieldLabel} સાફ કરો`,
@@ -766,7 +830,7 @@ const gu: Messages = {
     stopsCount: (count) => `${count} સ્ટોપ`,
     totalDuration: (min) => `કુલ ~${min} મિનિટ`,
     offsetMin: (min) => `+${min} મિ.`,
-    runningNowHeading: () => "હમણાં ચાલુ",
+    runningNowHeading: () => "સમયપત્રક અંદાજ (ચાલુ)",
     runningNowCount: (count) => `${count} ચાલુ`,
     betweenStops: (fromName, toName) => `${fromName} → ${toName}`,
     departedPrev: (stopName, time, agoMin) =>
@@ -825,9 +889,9 @@ const gu: Messages = {
     brtsCorridorCaption: (stops) => `BRTS કોરિડોર · B1 અને B2 (${stops} સ્ટોપ)`,
     stopRoutesCaption: (stopName, count) => `${stopName} · ${count} રૂટ`,
     stopRoutesLegend: (count) => `આ સ્ટોપના ${count} રૂટ`,
-    simToggleLabel: "ચાલતી બસો",
+    simToggleLabel: "સમયપત્રક બસો",
     simToggleAria: "નકશા પર ચાલતી બસો બતાવો/છુપાવો",
-    simToggleTitle: () => "સમયપત્રક આધારે ચાલતી બસો બતાવો",
+    simToggleTitle: () => "સમયપત્રક આધારે બસો બતાવો (લાઇવ GPS નહીં)",
     simLegend: (count) => `${count} ચાલુ`,
     simWarning: "સમયપત્રક આધારે અંદાજ · લાઈવ GPS નથી",
     simPopupTo: (headsign) => `${headsign} તરફ`,
@@ -852,6 +916,38 @@ const gu: Messages = {
     stopHoverDeparted: (agoMin, time) =>
       agoMin <= 0 ? `બસ હમણાં ઉપડી (${time})` : `બસ ${agoMin} મિ. પહેલાં ઉપડી (${time})`,
   },
+  live: {
+    liveArrivalsTitle: "લાઇવ બસ આવક (Chartr)",
+    liveBadge: "લાઇવ",
+    scheduledHeading: "નિયત સમયપત્રક મુજબ ઉપડતી બસો",
+    scheduleTag: "સમયપત્રક",
+    checkingLive: "લાઇવ બસો તપાસી રહ્યા છીએ…",
+    liveNoBuses: "લાઇવ બોર્ડ જોડાયેલ છે — અત્યારે કોઈ બસ ટ્રેક થઈ રહી નથી. નીચે નિયત સમય મુજબ બસો છે.",
+    liveUnavailable: "અત્યારે લાઇવ માહિતી મળી નથી — નિયત સમયપત્રક બતાવી રહ્યા છીએ.",
+    updatedAt: (time) => `અપડેટ ${time}`,
+    refreshAria: "લાઇવ માહિતી રિફ્રેશ કરો",
+    retry: "ફરી પ્રયત્ન",
+    etaMin: (min) => (min <= 0 ? "હમણાં" : `${min} મિ.`),
+    etaDueNow: "આવી રહી છે",
+    chartrFrequencyTitle: "Chartr અંદાજિત આવર્તન",
+    chartrHeadway: (min) => `~${min} મિ. એ`,
+    gpsOnRoute: (count) => `Chartr લાઇવ GPS: આ દિશામાં ${count} બસ`,
+    gpsChecking: "Chartr લાઇવ GPS તપાસી રહ્યા છે…",
+    gpsNoBuses: "Chartr લાઇવ GPS ચાલુ છે — અત્યારે કોઈ બસ પોતાની સ્થિતિ મોકલી નથી.",
+    gpsUnavailable: "Chartr લાઇવ GPS ઉપલબ્ધ નથી — નિયત સમયપત્રક બતાવી રહ્યા છીએ.",
+    gpsLastKnown: "Chartr લાઇવ GPS અટક્યું છે — છેલ્લે નોંધાયેલી સ્થિતિ બતાવી રહ્યા છીએ.",
+    gpsStaleTag: "છેલ્લી સ્થિતિ",
+    viewBusesOnMap: "નકશા પર જુઓ",
+    mapLiveCount: (count) => `Chartr GPS · ${count} લાઇવ બસ`,
+    mapLiveEmpty: "Chartr GPS · કોઈ બસ રિપોર્ટ નથી",
+    mapLiveUnavailable: "Chartr લાઇવ GPS બંધ",
+    mapLiveLastKnown: "Chartr GPS · છેલ્લી સ્થિતિ",
+    mapLiveChecking: "Chartr GPS બસો શોધી રહ્યા છે…",
+    busPopupStale: "છેલ્લે નોંધાયેલી સ્થિતિ (જૂની)",
+    busPopupLive: "લાઇવ GPS સ્થિતિ (Chartr)",
+    acLabel: "AC",
+    nonAcLabel: "નોન-AC",
+  },
   reminders: {
     noteInApp: "Rajkot Bus ખુલ્લી હોય ત્યાં સુધી રીમાઇન્ડર આવશે.",
     noteBlocked: "નોટિફિકેશન બંધ છે — એપ ખુલ્લી હશે ત્યારે અહીં સૂચના આવશે.",
@@ -875,7 +971,7 @@ const gu: Messages = {
     close: "બંધ કરો",
     subtitle: "RMTS અને BRTS શહેર બસ માર્ગદર્શિકા",
     summary:
-      "રાજકોટની RMTS અને BRTS બસો માટે સરળ, ઓફલાઇન-તૈયાર રૂટ પ્લાનર અને સમયપત્રક. કોઈ એકાઉન્ટ, જાહેરાત કે બેકએન્ડ ટ્રેકિંગ વગરની ઝડપી સ્ટેટિક વેબ એપ.",
+      "રાજકોટની RMTS અને BRTS બસો માટે સરળ, ઓફલાઇન-તૈયાર રૂટ પ્લાનર અને સમયપત્રક, ઓનલાઇન હોય ત્યારે Chartr દ્વારા લાઇવ ETA અને GPS સ્થિતિ સાથે. કોઈ એકાઉન્ટ કે જાહેરાત નથી.",
     appLink: "એપ લિંક",
     currentDeployment: "હાલની લિંક",
     copy: "કોપી",
@@ -891,7 +987,7 @@ const gu: Messages = {
     dailyTrips: "દૈનિક ફેરા",
     feedWindow: "ડેટા સમયગાળો",
     liveGps: "લાઇવ બસ GPS",
-    scheduledOnly: "ફક્ત સમયપત્રક મુજબ",
+    scheduledOnly: "Chartr PIS ETA અને GPS (ઉપલબ્ધ હોય ત્યારે)",
     by: "બનાવનાર:",
     licenseLabel: (license) => `${license} લાઇસન્સ`,
   },

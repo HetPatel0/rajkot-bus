@@ -198,4 +198,25 @@ export function applyOverlayTheme(map: MapLibreMap, theme: "light" | "dark") {
     map.setPaintProperty("sim-buses-label", "text-color", "#ffffff");
     map.setPaintProperty("sim-buses-label", "text-halo-color", "rgba(0,0,0,0.45)");
   }
+  if (map.getLayer("live-buses-halo")) {
+    map.setPaintProperty("live-buses-halo", "circle-color", [
+      "case",
+      ["==", ["get", "stale"], 1],
+      "#f59e0b",
+      isDark ? "#10b981" : "#059669",
+    ]);
+  }
+  if (map.getLayer("live-buses-circle")) {
+    map.setPaintProperty("live-buses-circle", "circle-color", [
+      "case",
+      ["==", ["get", "stale"], 1],
+      "#f59e0b",
+      isDark ? "#10b981" : "#059669",
+    ]);
+    map.setPaintProperty("live-buses-circle", "circle-stroke-color", stroke);
+  }
+  if (map.getLayer("live-buses-label")) {
+    map.setPaintProperty("live-buses-label", "text-color", isDark ? "#6ee7b7" : "#047857");
+    map.setPaintProperty("live-buses-label", "text-halo-color", stroke);
+  }
 }
