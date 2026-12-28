@@ -173,6 +173,19 @@ export interface Messages {
     stopsCount: (count: number) => string;
     totalDuration: (min: number) => string;
     offsetMin: (min: number) => string;
+    runningNowHeading: () => string;
+    runningNowCount: (count: number) => string;
+    betweenStops: (fromName: string, toName: string) => string;
+    departedPrev: (stopName: string, time: string, agoMin: number) => string;
+    nextStopEta: (stopName: string, min: number, time?: string) => string;
+    reachesTerminus: (stopName: string, min: number, time: string) => string;
+    busNearBadge: (min: number) => string;
+    otherDirRunning: (count: number) => string;
+    noBusThisDir: string;
+    switchToActiveDir: (count: number) => string;
+    noBusAnyDir: string;
+    stopHoverArrives: (min: number, time: string) => string;
+    stopHoverDeparted: (agoMin: number, time: string) => string;
   };
   map: {
     ariaLabel: string;
@@ -206,6 +219,21 @@ export interface Messages {
     brtsCorridorCaption: (stops: number) => string;
     stopRoutesCaption: (stopName: string, count: number) => string;
     stopRoutesLegend: (count: number) => string;
+    simToggleLabel: string;
+    simToggleAria: string;
+    simToggleTitle: () => string;
+    simLegend: (count: number) => string;
+    simWarning: string;
+    simPopupTo: (headsign: string) => string;
+    simPopupSegment: (fromName: string, toName: string) => string;
+    simPopupDepartedPrev: (stopName: string, time: string, agoMin: number) => string;
+    simPopupNextStop: (stopName: string, min: number, time?: string) => string;
+    simPopupReachesDest: (stopName: string, min: number, time: string) => string;
+    simPopupDisclaimer: () => string;
+    simPopupViewRoute: string;
+    simBackToAllBuses: string;
+    stopHoverArrives: (min: number, time: string) => string;
+    stopHoverDeparted: (agoMin: number, time: string) => string;
   };
   reminders: {
     noteInApp: string;
@@ -424,6 +452,28 @@ const en: Messages = {
     stopsCount: (count) => `${count} stop${count === 1 ? "" : "s"}`,
     totalDuration: (min) => `~${min} min total`,
     offsetMin: (min) => `+${min}m`,
+    runningNowHeading: () => "Running now",
+    runningNowCount: (count) => `${count} active`,
+    betweenStops: (fromName, toName) => `${fromName} → ${toName}`,
+    departedPrev: (stopName, time, agoMin) =>
+      agoMin <= 0 ? `Just left ${stopName} (${time})` : `Left ${stopName} at ${time} (${agoMin}m ago)`,
+    nextStopEta: (stopName, min, time) =>
+      min <= 0
+        ? `Arriving at ${stopName}${time ? ` (${time})` : ""}`
+        : `Next: ${stopName} in ~${min}m${time ? ` (${time})` : ""}`,
+    reachesTerminus: (stopName, min, time) =>
+      min <= 0
+        ? `At ${stopName} (${time})`
+        : `Reaches ${stopName} in ~${min}m (${time})`,
+    busNearBadge: (min) => (min <= 0 ? "Bus here" : `Bus ~${min}m`),
+    otherDirRunning: (count) => `${count} in reverse direction`,
+    noBusThisDir: "No buses running in this direction right now.",
+    switchToActiveDir: (count) => `View ${count} running in reverse →`,
+    noBusAnyDir: "No buses currently on this route.",
+    stopHoverArrives: (min, time) =>
+      min <= 0 ? `Bus arriving now (${time})` : `Bus reaches in ~${min}m (${time})`,
+    stopHoverDeparted: (agoMin, time) =>
+      agoMin <= 0 ? `Bus just departed (${time})` : `Bus departed ${agoMin}m ago (${time})`,
   },
   map: {
     ariaLabel: "Rajkot bus stops and routes map",
@@ -460,6 +510,30 @@ const en: Messages = {
     stopRoutesCaption: (stopName, count) =>
       `${stopName} · ${count} route${count === 1 ? "" : "s"}`,
     stopRoutesLegend: (count) => `${count} serving route${count === 1 ? "" : "s"}`,
+    simToggleLabel: "Live buses",
+    simToggleAria: "Toggle running buses on map",
+    simToggleTitle: () => "Show running buses based on schedule",
+    simLegend: (count) => `${count} running`,
+    simWarning: "Estimated from schedule · not live GPS",
+    simPopupTo: (headsign) => `To ${headsign}`,
+    simPopupSegment: (fromName, toName) => `${fromName} → ${toName}`,
+    simPopupDepartedPrev: (stopName, time, agoMin) =>
+      agoMin <= 0 ? `Just departed ${stopName} (${time})` : `Departed ${stopName} at ${time} (${agoMin}m ago)`,
+    simPopupNextStop: (stopName, min, time) =>
+      min <= 0
+        ? `Arriving at ${stopName}${time ? ` (${time})` : ""}`
+        : `Next: ${stopName} in ~${min}m${time ? ` (${time})` : ""}`,
+    simPopupReachesDest: (stopName, min, time) =>
+      min <= 0
+        ? `At ${stopName} (${time})`
+        : `Reaches ${stopName} in ~${min}m (${time})`,
+    simPopupDisclaimer: () => "Estimated from schedule",
+    simPopupViewRoute: "View route",
+    simBackToAllBuses: "All buses",
+    stopHoverArrives: (min, time) =>
+      min <= 0 ? `Bus arriving now (${time})` : `Bus reaches in ~${min}m (${time})`,
+    stopHoverDeparted: (agoMin, time) =>
+      agoMin <= 0 ? `Bus just departed (${time})` : `Bus departed ${agoMin}m ago (${time})`,
   },
   reminders: {
     noteInApp: "Reminders fire while Rajkot Bus stays open.",
@@ -683,6 +757,30 @@ const gu: Messages = {
     stopsCount: (count) => `${count} સ્ટોપ`,
     totalDuration: (min) => `કુલ ~${min} મિનિટ`,
     offsetMin: (min) => `+${min} મિ.`,
+    runningNowHeading: () => "હમણાં ચાલુ",
+    runningNowCount: (count) => `${count} ચાલુ`,
+    betweenStops: (fromName, toName) => `${fromName} → ${toName}`,
+    departedPrev: (stopName, time, agoMin) =>
+      agoMin <= 0
+        ? `${stopName} થી હમણાં ઉપડી (${time})`
+        : `${stopName} થી ${time} વાગ્યે ઉપડી (${agoMin} મિ. પહેલાં)`,
+    nextStopEta: (stopName, min, time) =>
+      min <= 0
+        ? `${stopName} પર પહોંચી${time ? ` (${time})` : ""}`
+        : `આગળ: ${stopName} (~${min} મિ.${time ? `, ${time}` : ""})`,
+    reachesTerminus: (stopName, min, time) =>
+      min <= 0
+        ? `${stopName} પર (${time})`
+        : `${stopName} ~${min} મિ.માં પહોંચશે (${time})`,
+    busNearBadge: (min) => (min <= 0 ? "બસ અહીં" : `બસ ~${min} મિ.`),
+    otherDirRunning: (count) => `સામી દિશામાં ${count}`,
+    noBusThisDir: "હાલમાં આ દિશામાં કોઈ બસ ચાલતી નથી.",
+    switchToActiveDir: (count) => `સામી દિશાની ${count} બસ જુઓ →`,
+    noBusAnyDir: "હાલમાં આ રૂટ પર કોઈ બસ ચાલુ નથી.",
+    stopHoverArrives: (min, time) =>
+      min <= 0 ? `બસ હમણાં પહોંચી (${time})` : `બસ ~${min} મિ.માં પહોંચશે (${time})`,
+    stopHoverDeparted: (agoMin, time) =>
+      agoMin <= 0 ? `બસ હમણાં ઉપડી (${time})` : `બસ ${agoMin} મિ. પહેલાં ઉપડી (${time})`,
   },
   map: {
     ariaLabel: "રાજકોટ બસ સ્ટોપ અને રૂટનો નકશો",
@@ -718,6 +816,32 @@ const gu: Messages = {
     brtsCorridorCaption: (stops) => `BRTS કોરિડોર · B1 અને B2 (${stops} સ્ટોપ)`,
     stopRoutesCaption: (stopName, count) => `${stopName} · ${count} રૂટ`,
     stopRoutesLegend: (count) => `આ સ્ટોપના ${count} રૂટ`,
+    simToggleLabel: "ચાલતી બસો",
+    simToggleAria: "નકશા પર ચાલતી બસો બતાવો/છુપાવો",
+    simToggleTitle: () => "સમયપત્રક આધારે ચાલતી બસો બતાવો",
+    simLegend: (count) => `${count} ચાલુ`,
+    simWarning: "સમયપત્રક આધારે અંદાજ · લાઈવ GPS નથી",
+    simPopupTo: (headsign) => `${headsign} તરફ`,
+    simPopupSegment: (fromName, toName) => `${fromName} → ${toName}`,
+    simPopupDepartedPrev: (stopName, time, agoMin) =>
+      agoMin <= 0
+        ? `${stopName} થી હમણાં ઉપડી (${time})`
+        : `${stopName} થી ${time} વાગ્યે ઉપડી (${agoMin} મિ. પહેલાં)`,
+    simPopupNextStop: (stopName, min, time) =>
+      min <= 0
+        ? `${stopName} પર પહોંચી${time ? ` (${time})` : ""}`
+        : `આગળ: ${stopName} (~${min} મિ.${time ? `, ${time}` : ""})`,
+    simPopupReachesDest: (stopName, min, time) =>
+      min <= 0
+        ? `${stopName} પર (${time})`
+        : `${stopName} ~${min} મિ.માં પહોંચશે (${time})`,
+    simPopupDisclaimer: () => "સમયપત્રક આધારે અંદાજ",
+    simPopupViewRoute: "રૂટ જુઓ",
+    simBackToAllBuses: "બધી બસો",
+    stopHoverArrives: (min, time) =>
+      min <= 0 ? `બસ હમણાં પહોંચી (${time})` : `બસ ~${min} મિ.માં પહોંચશે (${time})`,
+    stopHoverDeparted: (agoMin, time) =>
+      agoMin <= 0 ? `બસ હમણાં ઉપડી (${time})` : `બસ ${agoMin} મિ. પહેલાં ઉપડી (${time})`,
   },
   reminders: {
     noteInApp: "Rajkot Bus ખુલ્લી હોય ત્યાં સુધી રીમાઇન્ડર આવશે.",

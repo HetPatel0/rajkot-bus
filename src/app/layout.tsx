@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { Geist, Geist_Mono, Noto_Sans_Gujarati } from "next/font/google";
+import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 
 const geist = Geist({
@@ -25,11 +26,30 @@ const notoSansGujarati = Noto_Sans_Gujarati({
   preload: false,
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
+
 export const metadata: Metadata = {
-  title: "Rajkot Bus",
+  ...(siteUrl ? { metadataBase: new URL(siteUrl) } : {}),
+  title: {
+    default: "Rajkot Bus",
+    template: "%s · Rajkot Bus",
+  },
   description:
     "Minimal, offline-ready route planner, departure boards, and vector map for Rajkot RMTS & BRTS buses.",
   manifest: "/manifest.webmanifest",
+  openGraph: {
+    title: "Rajkot Bus",
+    description:
+      "Minimal, offline-ready route planner, departure boards, and vector map for Rajkot RMTS & BRTS buses.",
+    type: "website",
+    siteName: "Rajkot Bus",
+  },
+  twitter: {
+    card: "summary",
+    title: "Rajkot Bus",
+    description:
+      "Minimal, offline-ready route planner, departure boards, and vector map for Rajkot RMTS & BRTS buses.",
+  },
 };
 
 export const viewport: Viewport = {

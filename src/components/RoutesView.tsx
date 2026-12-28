@@ -5,6 +5,13 @@ import { ArrowLeft, Map as MapIcon, Printer, Search } from "lucide-react";
 import { trackRouteView } from "@/lib/analytics";
 import { getMessages, type Lang } from "@/lib/i18n";
 import {
+  DEFAULT_SIM_OFFSET_MIN,
+  getActiveSimulatedBuses,
+  getIstNowFractionalMinutes,
+  getStopBusTiming,
+  type SimulatedBus,
+} from "@/lib/live-simulation";
+import {
   buildAbsoluteUrl,
   buildRouteShareText,
   buildSearchString,
@@ -45,6 +52,7 @@ export function RoutesView({
 }: RoutesViewProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"ALL" | "BRTS" | "RMTS" | "FREQ">("ALL");
+  const [simTick, setSimTick] = useState(0);
   const t = getMessages(lang).routes;
 
   const counts = useMemo(
@@ -72,10 +80,81 @@ export function RoutesView({
     if (!activeRoute) return;
     trackRouteView({ short: activeRoute.short, type: activeRoute.type });
   }, [activeRoute]);
+
+  useEffect(() => {
+    if (!activeRoute) return;
+    const timer = window.setInterval(() => setSimTick((v) => v + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [activeRoute]);
   const activePattern = useMemo(
     () => (activeRoute ? getMainPattern(dataset, activeRoute, selectedDirection) : null),
     [dataset, activeRoute, selectedDirection]
   );
+
+  const runningSimBuses = useMemo(() => {
+    if (!activeRoute) return { currentDir: [], otherDirCount: 0, otherDir: null as number | null };
+    const fracNow = getIstNowFractionalMinutes();
+    const allOnRoute = getActiveSimulatedBuses(dataset, fracNow, {
+      offsetMin: DEFAULT_SIM_OFFSET_MIN,
+      routeIndices: new Set([activeRoute.idx]),
+    });
+    const dir = activePattern?.d ?? selectedDirection;
+    const currentDir = allOnRoute
+      .filter((b) => b.direction === dir)
+      .sort((a, b) => a.destEtaMin - b.destEtaMin);
+    const otherBuses = allOnRoute.filter((b) => b.direction !== dir);
+    const otherDir = otherBuses.length > 0 ? otherBuses[0].direction : null;
+    return { currentDir, otherDirCount: otherBuses.length, otherDir };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataset, activeRoute, activePattern, selectedDirection, simTick]);
+
+  // Map each running bus on the current direction to the timeline segment index it occupies
+  const busesAfterStopIndex = useMemo(() => {
+    const map = new Map<number, SimulatedBus[]>();
+    if (!activePattern) return map;
+    const maxSeg = activePattern.s.length - 2;
+    for (const bus of runningSimBuses.currentDir) {
+      let targetIdx = -1;
+      const busPat = dataset.patterns[bus.patternIdx];
+      if (busPat === activePattern && bus.segIdx >= 0 && bus.segIdx <= maxSeg) {
+        targetIdx = bus.segIdx;
+      } else {
+        // Variant pattern fallback: match exact adjacent stop pair first, then nextStopIdx
+        for (let i = 0; i <= maxSeg; i++) {
+          if (activePattern.s[i] === bus.prevStopIdx && activePattern.s[i + 1] === bus.nextStopIdx) {
+            targetIdx = i;
+            break;
+          }
+        }
+        if (targetIdx === -1) {
+          const found = activePattern.s.indexOf(bus.nextStopIdx);
+          if (found > 0) targetIdx = Math.min(maxSeg, found - 1);
+          else if (found === 0) targetIdx = 0;
+        }
+      }
+      if (targetIdx >= 0) {
+        const list = map.get(targetIdx) ?? [];
+        list.push(bus);
+        map.set(targetIdx, list);
+      }
+    }
+    return map;
+  }, [dataset, activePattern, runningSimBuses.currentDir]);
+
+  const approachingStopIndices = useMemo(() => {
+    const set = new Set<number>();
+    for (const segIdx of busesAfterStopIndex.keys()) {
+      set.add(segIdx + 1);
+    }
+    return set;
+  }, [busesAfterStopIndex]);
+
+  const scrollToBus = (busId: string) => {
+    const el = document.getElementById(`sim-bus-marker-${busId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
   const headway = useMemo(
     () =>
       activeRoute ? estimateHeadway(dataset, activeRoute, activePattern?.d ?? selectedDirection) : null,
@@ -229,6 +308,101 @@ export function RoutesView({
               </div>
             </div>
           )}
+
+          <div className="mt-4 rounded-lg border border-rmts/20 bg-rmts-soft/50 px-3 py-2.5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rmts-text">
+                <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                  {runningSimBuses.currentDir.length > 0 && (
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rmts opacity-60" />
+                  )}
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-rmts" />
+                </span>
+                {t.runningNowHeading()}
+              </span>
+              {runningSimBuses.currentDir.length > 0 && (
+                <span className="font-mono text-[10.5px] font-medium tabular-nums text-muted">
+                  {t.runningNowCount(runningSimBuses.currentDir.length)}
+                  {runningSimBuses.otherDirCount > 0
+                    ? ` · ${t.otherDirRunning(runningSimBuses.otherDirCount)}`
+                    : ""}
+                </span>
+              )}
+            </div>
+
+            {runningSimBuses.currentDir.length > 0 ? (
+              <ul className="space-y-1.5">
+                {runningSimBuses.currentDir.slice(0, 5).map((bus) => {
+                  const prevStop = dataset.stops[bus.prevStopIdx];
+                  const nextStop = dataset.stops[bus.nextStopIdx];
+                  const destStop = dataset.stops[bus.destStopIdx];
+                  const prevName = prevStop ? localizeStopName(prevStop.name, lang) : "";
+                  const nextName = nextStop ? localizeStopName(nextStop.name, lang) : "";
+                  const destName = destStop
+                    ? localizeStopName(destStop.name, lang)
+                    : localizeStopName(bus.headsign, lang);
+                  return (
+                    <li key={bus.id}>
+                      <button
+                        type="button"
+                        onClick={() => scrollToBus(bus.id)}
+                        className="w-full rounded-md border border-line/80 bg-surface px-2.5 py-1.5 text-left text-[11.5px] leading-snug transition hover:border-rmts/45 hover:bg-surface-subtle/60 active:scale-[0.99]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-ink">
+                            {t.betweenStops(prevName, nextName)}
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] font-semibold text-rmts-text">
+                            ↓
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10.5px] tabular-nums text-muted">
+                          {prevName && (
+                            <span>
+                              {t.departedPrev(
+                                prevName,
+                                formatMinutes(bus.prevDepMin),
+                                bus.prevDepAgoMin
+                              )}
+                            </span>
+                          )}
+                          <span className="font-semibold text-ink-secondary">
+                            {t.nextStopEta(
+                              nextName,
+                              bus.nextStopEtaMin,
+                              formatMinutes(bus.nextArrMin)
+                            )}
+                          </span>
+                          <span className="text-brts-text">
+                            {t.reachesTerminus(
+                              destName,
+                              bus.destEtaMin,
+                              formatMinutes(bus.destArrivalMin)
+                            )}
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
+                <span>
+                  {runningSimBuses.otherDirCount > 0 ? t.noBusThisDir : t.noBusAnyDir}
+                </span>
+                {runningSimBuses.otherDirCount > 0 && runningSimBuses.otherDir !== null && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectRoute(activeRoute.idx, runningSimBuses.otherDir!)}
+                    className="shrink-0 font-semibold text-rmts-text hover:underline"
+                  >
+                    {t.switchToActiveDir(runningSimBuses.otherDirCount)}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="px-4 py-4 sm:px-5 print:hidden">
@@ -242,15 +416,41 @@ export function RoutesView({
               const s = dataset.stops[sIdx];
               const isFirst = i === 0;
               const isLast = i === activePattern.s.length - 1;
+              const segBuses = busesAfterStopIndex.get(i);
+              const isApproaching = approachingStopIndices.has(i);
+              const stopOff = activePattern.o[i];
+              const timing =
+                runningSimBuses.currentDir.length > 0
+                  ? getStopBusTiming(runningSimBuses.currentDir, stopOff)
+                  : null;
+              const stopHoverTitle =
+                timing?.kind === "arrives"
+                  ? t.stopHoverArrives(timing.etaMin, formatMinutes(timing.timeMin))
+                  : timing?.kind === "departed"
+                  ? t.stopHoverDeparted(timing.agoMin, formatMinutes(timing.timeMin))
+                  : undefined;
               const dotClass = isFirst
                 ? "bg-brts border-surface ring-1 ring-brts"
                 : isLast
                 ? "bg-ink border-surface ring-1 ring-ink"
+                : isApproaching
+                ? "bg-rmts border-surface ring-2 ring-rmts/45"
                 : activeRoute.type === "BRTS"
                 ? "bg-surface border-brts"
                 : "bg-surface border-rmts";
               return (
-                <li key={`${sIdx}-${i}`} className="relative pb-3.5 lg:pb-2.5 last:pb-0">
+                <li
+                  key={`${sIdx}-${i}`}
+                  className={`relative last:pb-0 ${segBuses ? "pb-3" : "pb-3.5 lg:pb-2.5"}`}
+                >
+                  {segBuses && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -left-[21.5px] top-[14px] bottom-[-6px] w-[3px] rounded-full ${
+                        activeRoute.type === "BRTS" ? "bg-brts" : "bg-rmts"
+                      }`}
+                    />
+                  )}
                   <span
                     aria-hidden="true"
                     className={`absolute -left-[25px] top-[9px] lg:top-[5px] h-[9px] w-[9px] rounded-full border-[1.75px] ${dotClass}`}
@@ -259,8 +459,11 @@ export function RoutesView({
                     <button
                       type="button"
                       onClick={() => onOpenStop(sIdx)}
+                      title={stopHoverTitle}
                       className={`py-1 -my-1 lg:py-0 lg:my-0 text-left text-[13.5px] lg:text-[13px] transition hover:text-brts-text hover:underline active:text-brts-text ${
-                        isFirst || isLast ? "font-semibold text-ink" : "text-ink-secondary"
+                        isFirst || isLast || isApproaching
+                          ? "font-semibold text-ink"
+                          : "text-ink-secondary"
                       }`}
                     >
                       {localizeStopName(s.name, lang)}
@@ -269,6 +472,79 @@ export function RoutesView({
                       {t.offsetMin(activePattern.o[i])}
                     </span>
                   </div>
+
+                  {segBuses && (
+                    <div className="mt-2 space-y-1.5 pb-1">
+                      {segBuses.map((bus) => {
+                        const pct = Math.round(Math.max(8, Math.min(92, bus.segmentProgress * 100)));
+                        const isBrts = bus.route.type === "BRTS";
+                        const destStop = dataset.stops[bus.destStopIdx];
+                        const destName = destStop
+                          ? localizeStopName(destStop.name, lang)
+                          : localizeStopName(bus.headsign, lang);
+                        const nextStop = dataset.stops[bus.nextStopIdx];
+                        const nextName = nextStop ? localizeStopName(nextStop.name, lang) : "";
+                        return (
+                          <div
+                            key={bus.id}
+                            id={`sim-bus-marker-${bus.id}`}
+                            className={`relative rounded-md border px-2.5 py-1.5 shadow-[0_1px_3px_rgb(0_0_0/0.06)] ${
+                              isBrts
+                                ? "border-brts/40 bg-brts-soft/85"
+                                : "border-rmts/40 bg-rmts-soft/90"
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`absolute -left-[28px] top-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center rounded-[4px] border border-white text-[8px] font-bold text-white shadow-sm ${
+                                isBrts ? "bg-brts" : "bg-rmts"
+                              }`}
+                            >
+                              ↓
+                            </span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+                                <span
+                                  className={`inline-flex items-center rounded-[3px] px-1 py-[1px] font-mono text-[10px] font-bold text-white ${
+                                    isBrts ? "bg-brts" : "bg-rmts"
+                                  }`}
+                                >
+                                  {bus.route.short}
+                                </span>
+                                <span>{t.busNearBadge(bus.nextStopEtaMin)}</span>
+                              </span>
+                              <span className="font-mono text-[10px] tabular-nums text-muted">
+                                {Math.round(bus.segmentProgress * 100)}%
+                              </span>
+                            </div>
+                            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-surface/80">
+                              <div
+                                className={`h-full rounded-full transition-all duration-700 ${
+                                  isBrts ? "bg-brts" : "bg-rmts"
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div className="mt-1 font-mono text-[10px] tabular-nums text-ink-secondary">
+                              {t.nextStopEta(
+                                nextName,
+                                bus.nextStopEtaMin,
+                                formatMinutes(bus.nextArrMin)
+                              )}
+                              {" · "}
+                              <span className="text-brts-text">
+                                {t.reachesTerminus(
+                                  destName,
+                                  bus.destEtaMin,
+                                  formatMinutes(bus.destArrivalMin)
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </li>
               );
             })}
