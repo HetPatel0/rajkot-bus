@@ -214,9 +214,9 @@ export function StopsView({
           <button
             type="button"
             onClick={() => onSelectStop(null)}
-            className="mb-3 inline-flex items-center gap-1 text-[12px] font-medium text-muted transition hover:text-ink"
+            className="mb-2 lg:mb-3 -ml-1 px-1 lg:ml-0 lg:px-0 inline-flex min-h-[36px] lg:min-h-0 items-center gap-1 text-[12.5px] lg:text-[12px] font-medium text-muted transition hover:text-ink active:opacity-75"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
             {t.back}
           </button>
 
@@ -249,30 +249,30 @@ export function StopsView({
                 onClick={() => onToggleFavorite(activeStop.idx)}
                 aria-label={isFav ? t.removeSaved : t.saveStop}
                 aria-pressed={isFav}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${
+                className={`flex h-10 w-10 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-md border transition active:opacity-80 ${
                   isFav
                     ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
                     : "border-line text-muted hover:border-line-strong hover:text-ink"
                 }`}
               >
-                <Star className={`h-3.5 w-3.5 ${isFav ? "fill-amber-500 text-amber-500" : ""}`} />
+                <Star className={`h-4 w-4 lg:h-3.5 lg:w-3.5 ${isFav ? "fill-amber-500 text-amber-500" : ""}`} />
               </button>
             </div>
           </div>
 
-          <div className="mt-3.5 flex flex-wrap gap-1.5">
+          <div className="mt-3.5 flex flex-wrap gap-2 lg:gap-1.5">
             <button
               type="button"
               onClick={() => onPlanFrom(activeStop)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-ink px-3 text-[12px] font-medium text-surface transition hover:opacity-90"
+              className="inline-flex h-10 lg:h-8 items-center gap-1.5 rounded-md bg-ink px-3.5 lg:px-3 text-[12.5px] lg:text-[12px] font-medium text-surface transition hover:opacity-90 active:opacity-80"
             >
-              <Navigation className="h-3 w-3" />
+              <Navigation className="h-3.5 w-3.5 lg:h-3 lg:w-3" />
               {t.fromHere}
             </button>
             <button
               type="button"
               onClick={() => onPlanTo(activeStop)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+              className="inline-flex h-10 lg:h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3.5 lg:px-3 text-[12.5px] lg:text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle active:bg-surface-hover"
             >
               {t.toHere}
             </button>
@@ -281,34 +281,34 @@ export function StopsView({
                 type="button"
                 aria-pressed={showingStopRoutes}
                 onClick={() => onOpenStopRoutesOnMap(activeStop.idx)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition ${
+                className={`inline-flex h-10 lg:h-8 items-center gap-1.5 rounded-md border px-3 lg:px-2.5 text-[12.5px] lg:text-[12px] font-medium transition active:opacity-85 ${
                   showingStopRoutes
                     ? "border-brts bg-brts text-white"
                     : "border-line bg-surface text-ink transition hover:border-line-strong hover:bg-surface-subtle"
                 }`}
               >
-                <RouteIcon className={`h-3 w-3 ${showingStopRoutes ? "text-white" : "text-brts-text"}`} />
+                <RouteIcon className={`h-3.5 w-3.5 lg:h-3 lg:w-3 ${showingStopRoutes ? "text-white" : "text-brts-text"}`} />
                 {t.routesOnMap(stopRoutes.length)}
               </button>
             )}
             <button
               type="button"
               onClick={() => onOpenStopOnMap(activeStop.idx)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle lg:hidden"
+              className="inline-flex h-10 items-center gap-1.5 rounded-md border border-line bg-surface px-3.5 text-[12.5px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle active:bg-surface-hover lg:hidden"
             >
-              <MapIcon className="h-3 w-3 text-brts-text" />
+              <MapIcon className="h-3.5 w-3.5 text-brts-text" />
               {t.map}
             </button>
           </div>
 
           {stopRoutes.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1">
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 lg:gap-1">
               {stopRoutes.slice(0, 10).map((entry) => (
                 <button
                   key={entry.route.idx}
                   type="button"
                   onClick={() => onOpenRoute(entry.route.idx, entry.direction)}
-                  className="transition hover:opacity-80"
+                  className="py-0.5 lg:py-0 transition hover:opacity-80 active:opacity-70"
                 >
                   <RouteBadge short={entry.route.short} type={entry.route.type} size="sm" />
                 </button>
@@ -323,8 +323,8 @@ export function StopsView({
         </div>
 
         {/* Hairline underline filter bar */}
-        <div className="flex h-10 items-center justify-between border-b border-line bg-canvas px-4 sm:px-5">
-          <div className="flex h-full items-center gap-4">
+        <div className="flex h-11 lg:h-10 items-center justify-between border-b border-line bg-canvas px-4 sm:px-5">
+          <div className="flex h-full items-center gap-2 lg:gap-4">
             {(["ALL", "BRTS", "RMTS"] as const).map((depType) => {
               const active = depFilter === depType;
               return (
@@ -332,7 +332,7 @@ export function StopsView({
                   key={depType}
                   type="button"
                   onClick={() => setDepFilter(depType)}
-                  className={`relative flex h-full items-center text-[12px] transition ${
+                  className={`relative flex h-full min-w-[44px] lg:min-w-0 items-center justify-center px-1 lg:px-0 text-[12.5px] lg:text-[12px] transition ${
                     active ? "font-medium text-ink" : "text-muted hover:text-ink"
                   }`}
                 >
@@ -375,7 +375,7 @@ export function StopsView({
               return (
                 <div
                   key={`${d.route.idx}-${d.direction}-${d.depMin}-${i}`}
-                  className="flex items-center justify-between gap-2 px-4 py-2.5 transition hover:bg-surface-subtle/60 sm:px-5"
+                  className="flex items-center justify-between gap-2 px-4 py-3 lg:py-2.5 transition hover:bg-surface-subtle/60 active:bg-surface-subtle sm:px-5"
                 >
                   <button
                     type="button"
@@ -435,16 +435,16 @@ export function StopsView({
                           ? t.cancelReminderAria(d.route.short)
                           : t.remindAria(d.route.short, leadMin!)
                       }
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition ${
+                      className={`flex h-10 w-10 lg:h-7 lg:w-7 shrink-0 items-center justify-center rounded-md border transition active:bg-surface-hover ${
                         isReminded
                           ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
                           : "border-transparent text-faint hover:border-line hover:bg-surface hover:text-ink"
                       }`}
                     >
                       {isReminded ? (
-                        <BellRing className="h-3.5 w-3.5" strokeWidth={1.9} />
+                        <BellRing className="h-4 w-4 lg:h-3.5 lg:w-3.5" strokeWidth={1.9} />
                       ) : (
-                        <Bell className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <Bell className="h-4 w-4 lg:h-3.5 lg:w-3.5" strokeWidth={1.75} />
                       )}
                     </button>
                   )}
@@ -469,7 +469,7 @@ export function StopsView({
             type="button"
             onClick={onRequestLocation}
             disabled={locating}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink disabled:opacity-60"
+            className="inline-flex h-9 lg:h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-3 lg:px-2.5 text-[12px] font-medium text-ink-secondary transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink active:bg-surface-hover disabled:opacity-60"
           >
             <LocateFixed className="h-3.5 w-3.5 text-brts-text" />
             {locating ? t.locating : t.nearMe}
@@ -484,7 +484,7 @@ export function StopsView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.searchPlaceholder(dataset.meta.stopCount.toLocaleString())}
             aria-label={t.searchAria}
-            className="h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
+            className="h-11 lg:h-10 w-full rounded-lg border border-line bg-surface pl-9 pr-10 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           />
           {!query && (
             <kbd
@@ -508,7 +508,7 @@ export function StopsView({
                   key={idx}
                   type="button"
                   onClick={() => onSelectStop(idx)}
-                  className="inline-flex items-center gap-1 rounded-[5px] border border-amber-ink/25 bg-amber-soft px-2 py-0.5 text-[11.5px] font-medium text-amber-ink transition hover:opacity-85"
+                  className="inline-flex min-h-[36px] lg:min-h-0 items-center gap-1.5 lg:gap-1 rounded-[5px] border border-amber-ink/25 bg-amber-soft px-2.5 lg:px-2 py-1.5 lg:py-0.5 text-[12px] lg:text-[11.5px] font-medium text-amber-ink transition hover:opacity-85 active:opacity-70"
                 >
                   <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
                   {localizeStopName(s.name, lang)}
@@ -530,7 +530,7 @@ export function StopsView({
             key={stop.idx}
             type="button"
             onClick={() => onSelectStop(stop.idx)}
-            className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
+            className="group flex min-h-[48px] lg:min-h-0 w-full items-center justify-between gap-3 px-4 py-3 lg:py-2.5 text-left transition hover:bg-surface-subtle active:bg-surface-hover sm:px-5"
           >
             <span className="flex min-w-0 items-center gap-1.5">
               {favorites.includes(stop.idx) && (

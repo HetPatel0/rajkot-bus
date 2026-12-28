@@ -315,13 +315,13 @@ export function PlanView({
     <div className="flex flex-col">
       {/* Unified journey composer */}
       <section className="px-4 pt-5 pb-4 sm:px-5 border-b border-line bg-surface">
-        <div className="mb-3.5 flex items-center justify-between gap-3">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <h1 className="text-[16px] font-semibold tracking-[-0.025em] text-ink">
             {t.title}
           </h1>
 
-          <div className="flex items-center gap-1.5 text-[12px] text-muted">
-            <Clock className="h-3.5 w-3.5 text-faint" strokeWidth={1.75} />
+          <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+            <Clock className="h-3.5 w-3.5 text-faint shrink-0" strokeWidth={1.75} />
             <label htmlFor="time-mode" className="sr-only">
               {t.departureTimeLabel}
             </label>
@@ -329,7 +329,7 @@ export function PlanView({
               id="time-mode"
               value={timeMode}
               onChange={(e) => onTimeModeChange(e.target.value as PlanTimeMode)}
-              className="rounded-md bg-transparent py-0.5 font-medium text-ink-secondary tabular-nums transition hover:text-ink focus:outline-none cursor-pointer"
+              className="min-h-[36px] lg:min-h-0 rounded-md bg-transparent px-1 py-0.5 font-medium text-ink-secondary tabular-nums transition hover:text-ink focus:outline-none cursor-pointer"
             >
               <option value="now">{t.leaveNow}</option>
               <option value="depart">{t.departAt}</option>
@@ -341,7 +341,7 @@ export function PlanView({
                 value={customTime}
                 onChange={(e) => onCustomTimeChange(e.target.value)}
                 aria-label={t.customTimeAria}
-                className="rounded-md border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11.5px] font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
+                className="h-9 lg:h-7 rounded-md border border-line bg-canvas px-2 lg:px-1.5 py-0.5 font-mono text-[12px] lg:text-[11.5px] font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
               />
             )}
           </div>
@@ -381,9 +381,9 @@ export function PlanView({
               onClick={handleSwap}
               title={t.swapAria}
               aria-label={t.swapAria}
-              className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-md border border-line bg-surface text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
+              className="absolute right-1.5 lg:right-2 flex h-10 w-10 lg:h-7 lg:w-7 items-center justify-center rounded-md border border-line bg-surface text-muted transition hover:border-line-strong hover:bg-surface-subtle hover:text-ink active:bg-surface-hover"
             >
-              <ArrowDownUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <ArrowDownUp className="h-4 w-4 lg:h-3.5 lg:w-3.5" strokeWidth={1.75} />
             </button>
           </div>
 
@@ -426,7 +426,7 @@ export function PlanView({
                         <button
                           type="button"
                           onClick={() => applyPair(trip.from, trip.to)}
-                          className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                          className="flex min-h-[44px] lg:min-h-0 min-w-0 flex-1 items-center lg:items-start gap-2.5 text-left active:opacity-80"
                         >
                           <span className="mt-0.5">{renderPresetIcon(trip.preset)}</span>
                           <div className="min-w-0 flex-1">
@@ -465,9 +465,9 @@ export function PlanView({
                             type="button"
                             onClick={() => onRemoveSavedTrip(trip.id)}
                             aria-label={t.removeSavedTrip(displayLabel)}
-                            className="flex h-6 w-6 items-center justify-center rounded-md text-faint transition hover:bg-surface-hover hover:text-ink"
+                            className="flex h-9 w-9 lg:h-6 lg:w-6 items-center justify-center rounded-md text-faint transition hover:bg-surface-hover hover:text-ink active:bg-surface-hover"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
                           </button>
                         </div>
                       </div>
@@ -489,7 +489,7 @@ export function PlanView({
                       key={`${pair.from}-${pair.to}`}
                       type="button"
                       onClick={() => applyPair(pair.from, pair.to)}
-                      className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13px] text-ink-secondary transition hover:bg-surface-subtle hover:text-ink sm:px-5"
+                      className="flex min-h-[48px] lg:min-h-0 w-full items-center gap-2.5 px-4 py-3 lg:py-2.5 text-left text-[13px] text-ink-secondary transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover sm:px-5"
                     >
                       <RotateCcw className="h-3.5 w-3.5 shrink-0 text-faint" />
                       <span className="truncate font-medium">
@@ -514,7 +514,7 @@ export function PlanView({
                     key={pair.label}
                     type="button"
                     onClick={() => applyPair(pair.from, pair.to)}
-                    className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
+                    className="group flex min-h-[48px] lg:min-h-0 w-full items-center justify-between gap-3 px-4 py-3 lg:py-2.5 text-left transition hover:bg-surface-subtle active:bg-surface-hover sm:px-5"
                   >
                     <span className="truncate text-[13px] font-medium text-ink">
                       {lang === "gu" ? pair.labelGu : pair.label}
@@ -537,7 +537,7 @@ export function PlanView({
                     key={hub.idx}
                     type="button"
                     onClick={() => onOpenStop(hub.idx)}
-                    className="group flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-subtle sm:px-5"
+                    className="group flex min-h-[48px] lg:min-h-0 w-full items-center justify-between gap-3 px-4 py-3 lg:py-2.5 text-left transition hover:bg-surface-subtle active:bg-surface-hover sm:px-5"
                   >
                     <span className="truncate text-[13.5px] font-medium text-ink">
                       {localizeStopName(hub.name, lang)}
@@ -554,7 +554,7 @@ export function PlanView({
         ) : (
           <div>
             {/* Results toolbar with options count, Save daily trip, and Share */}
-            <div className="flex items-center justify-between gap-2 border-b border-line bg-canvas px-4 py-2 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-4 py-2 sm:px-5">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="text-[11.5px] font-medium text-muted tabular-nums">
                   {itineraries.length > 0 ? t.optionsCount(itineraries.length) : "0"}
@@ -577,14 +577,14 @@ export function PlanView({
                     }
                   }}
                   aria-pressed={Boolean(matchingSavedTrip)}
-                  className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition ${
+                  className={`inline-flex h-9 lg:h-7 items-center gap-1.5 lg:gap-1 rounded-md border px-2.5 lg:px-2 text-[12px] lg:text-[11.5px] font-medium transition active:bg-surface-hover ${
                     matchingSavedTrip
                       ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
                       : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:bg-surface-subtle hover:text-ink"
                   }`}
                 >
                   <Bookmark
-                    className={`h-3 w-3 ${matchingSavedTrip ? "fill-current" : ""}`}
+                    className={`h-3.5 w-3.5 lg:h-3 lg:w-3 ${matchingSavedTrip ? "fill-current" : ""}`}
                     strokeWidth={1.75}
                   />
                   <span>{matchingSavedTrip ? t.saved : t.saveTrip}</span>
@@ -596,29 +596,29 @@ export function PlanView({
             {/* Inline save daily trip preset picker */}
             {savePickerOpen && !matchingSavedTrip && (
               <div className="animate-sheet-in border-b border-line bg-surface-subtle/60 px-4 py-3 sm:px-5">
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2 lg:gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleSavePreset("home", t.presetHome)}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                    className="inline-flex h-9 lg:h-7 items-center gap-1.5 lg:gap-1 rounded-md border border-line bg-surface px-3 lg:px-2.5 text-[12.5px] lg:text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle active:bg-surface-hover"
                   >
-                    <Home className="h-3 w-3 text-brts-text" />
+                    <Home className="h-3.5 w-3.5 lg:h-3 lg:w-3 text-brts-text" />
                     {t.presetHome}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSavePreset("work", t.presetWork)}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                    className="inline-flex h-9 lg:h-7 items-center gap-1.5 lg:gap-1 rounded-md border border-line bg-surface px-3 lg:px-2.5 text-[12.5px] lg:text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle active:bg-surface-hover"
                   >
-                    <Briefcase className="h-3 w-3 text-rmts" />
+                    <Briefcase className="h-3.5 w-3.5 lg:h-3 lg:w-3 text-rmts" />
                     {t.presetWork}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSavePreset("college", t.presetCollege)}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                    className="inline-flex h-9 lg:h-7 items-center gap-1.5 lg:gap-1 rounded-md border border-line bg-surface px-3 lg:px-2.5 text-[12.5px] lg:text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle active:bg-surface-hover"
                   >
-                    <GraduationCap className="h-3 w-3 text-amber-ink" />
+                    <GraduationCap className="h-3.5 w-3.5 lg:h-3 lg:w-3 text-amber-ink" />
                     {t.presetCollege}
                   </button>
                 </div>
@@ -628,19 +628,19 @@ export function PlanView({
                     if (!customLabel.trim()) return;
                     handleSavePreset("custom", customLabel);
                   }}
-                  className="mt-2 flex items-center gap-1.5"
+                  className="mt-2.5 lg:mt-2 flex items-center gap-1.5"
                 >
                   <input
                     type="text"
                     value={customLabel}
                     onChange={(e) => setCustomLabel(e.target.value)}
                     placeholder={t.customLabelPlaceholder}
-                    className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[12px] text-ink placeholder:text-faint focus:border-ink focus:outline-none"
+                    className="h-10 lg:h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2.5 lg:px-2 text-[13px] lg:text-[12px] text-ink placeholder:text-faint focus:border-ink focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!customLabel.trim()}
-                    className="h-7 rounded-md bg-ink px-2.5 text-[11.5px] font-medium text-surface transition hover:opacity-90 disabled:opacity-40"
+                    className="h-10 lg:h-7 rounded-md bg-ink px-3.5 lg:px-2.5 text-[12.5px] lg:text-[11.5px] font-medium text-surface transition hover:opacity-90 disabled:opacity-40"
                   >
                     {t.save}
                   </button>
@@ -650,7 +650,7 @@ export function PlanView({
                       setSavePickerOpen(false);
                       setCustomLabel("");
                     }}
-                    className="h-7 rounded-md px-2 text-[11.5px] font-medium text-muted transition hover:text-ink"
+                    className="h-10 lg:h-7 rounded-md px-2.5 lg:px-2 text-[12.5px] lg:text-[11.5px] font-medium text-muted transition hover:text-ink"
                   >
                     {t.cancel}
                   </button>
@@ -660,7 +660,7 @@ export function PlanView({
 
             {/* Trip filters: All / Direct only / BRTS only + Fewest stops toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2 sm:px-5">
-              <div className="flex items-center gap-1" role="group" aria-label="Trip filter">
+              <div className="flex flex-wrap items-center gap-1.5 lg:gap-1" role="group" aria-label="Trip filter">
                 {(
                   [
                     ["all", t.filterAll],
@@ -678,7 +678,7 @@ export function PlanView({
                         setModeFilter(key);
                         onSelectItinerary(null);
                       }}
-                      className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition ${
+                      className={`min-h-[36px] lg:min-h-0 rounded-md border px-3 lg:px-2 py-1.5 lg:py-0.5 text-[12px] lg:text-[11.5px] font-medium transition active:opacity-85 ${
                         active
                           ? "border-ink bg-ink text-surface"
                           : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
@@ -696,7 +696,7 @@ export function PlanView({
                   setSortMode((prev) => (prev === "fewest_stops" ? "fastest" : "fewest_stops"));
                   onSelectItinerary(null);
                 }}
-                className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition ${
+                className={`min-h-[36px] lg:min-h-0 rounded-md border px-3 lg:px-2 py-1.5 lg:py-0.5 text-[12px] lg:text-[11.5px] font-medium transition active:opacity-85 ${
                   sortMode === "fewest_stops"
                     ? "border-brts-text/40 bg-brts-soft text-brts-text"
                     : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
@@ -741,7 +741,7 @@ export function PlanView({
                       setModeFilter("all");
                       onSelectItinerary(null);
                     }}
-                    className="mt-3 inline-flex h-7 items-center rounded-md border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle"
+                    className="mt-3 inline-flex h-10 lg:h-7 items-center rounded-md border border-line bg-surface px-4 lg:px-3 text-[12.5px] lg:text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-subtle active:bg-surface-hover"
                   >
                     {t.showAllBuses}
                   </button>
@@ -781,7 +781,7 @@ export function PlanView({
                       type="button"
                       aria-expanded={isSelected}
                       onClick={() => onSelectItinerary(it)}
-                      className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left sm:px-5"
+                      className="flex w-full items-start justify-between gap-3 px-4 py-4 lg:py-3.5 text-left active:bg-surface-subtle sm:px-5"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1036,7 +1036,7 @@ export function PlanView({
                                 aria-label={
                                   activeRem ? t.reminderCancelAria : t.remindBefore(leadMin!)
                                 }
-                                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                                className={`inline-flex min-h-[40px] lg:min-h-0 items-center gap-1.5 rounded-md border px-3.5 lg:px-2.5 py-2 lg:py-1 text-[12px] lg:text-[11.5px] font-medium transition active:opacity-85 ${
                                   activeRem
                                     ? "border-amber-ink/30 bg-amber-soft text-amber-ink"
                                     : "border-line bg-surface text-ink-secondary hover:border-line-strong hover:text-ink"
@@ -1058,7 +1058,7 @@ export function PlanView({
                           <button
                             type="button"
                             onClick={() => onOpenItineraryOnMap(it)}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-[11.5px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas lg:hidden"
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-line bg-surface px-3.5 py-2 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-canvas active:bg-surface-hover lg:hidden"
                           >
                             <MapIcon className="h-3 w-3 text-brts-text" />
                             {t.viewOnMap}

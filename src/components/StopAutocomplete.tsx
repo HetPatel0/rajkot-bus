@@ -48,7 +48,7 @@ export function StopAutocomplete({
   }, [value, lang]);
 
   useEffect(() => {
-    function handleOutside(e: MouseEvent) {
+    function handleOutside(e: PointerEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
         if (value) {
@@ -59,8 +59,8 @@ export function StopAutocomplete({
         }
       }
     }
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("pointerdown", handleOutside);
+    return () => document.removeEventListener("pointerdown", handleOutside);
   }, [value, query, lang]);
 
   const suggestions = useMemo(
@@ -144,8 +144,8 @@ export function StopAutocomplete({
           }}
           className={
             borderless
-              ? "h-11 w-full bg-transparent pl-8 pr-20 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint focus:outline-none"
-              : "h-10 w-full rounded-lg border border-line bg-surface pl-8 pr-11 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
+              ? "h-12 lg:h-11 w-full bg-transparent pl-8 pr-[5.75rem] lg:pr-20 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint focus:outline-none"
+              : "h-11 lg:h-10 w-full rounded-lg border border-line bg-surface pl-8 pr-11 text-[13.5px] font-medium text-ink placeholder:font-normal placeholder:text-faint transition hover:border-line-strong focus:border-ink focus:outline-none"
           }
         />
 
@@ -159,17 +159,17 @@ export function StopAutocomplete({
               inputRef?.current?.focus();
             }}
             aria-label={t.clear(ariaLabel)}
-            className={`absolute flex h-7 w-7 items-center justify-center rounded-md text-faint transition hover:bg-surface-subtle hover:text-ink ${
-              borderless ? "right-11" : "right-1.5"
+            className={`absolute flex h-9 w-9 lg:h-7 lg:w-7 items-center justify-center rounded-md text-faint transition hover:bg-surface-subtle hover:text-ink active:bg-surface-hover ${
+              borderless ? "right-[3.25rem] lg:right-11" : "right-1"
             }`}
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
           </button>
         ) : showShortcutHint ? (
           <kbd
             aria-hidden="true"
             className={`pointer-events-none absolute hidden sm:inline-flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-line bg-canvas px-1 font-mono text-[10px] font-medium text-faint ${
-              borderless ? "right-11" : "right-2.5"
+              borderless ? "right-[3.25rem] lg:right-11" : "right-2.5"
             }`}
           >
             /
@@ -183,7 +183,7 @@ export function StopAutocomplete({
           id={listboxId}
           role="listbox"
           data-lenis-prevent
-          className="absolute left-0 right-0 z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.22)]"
+          className="absolute left-0 right-0 z-40 mt-1 max-h-72 sm:max-h-64 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface py-1 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.22)]"
         >
           {suggestions.length === 0 ? (
             <li className="px-3 py-3 text-center text-xs text-muted">
@@ -203,7 +203,7 @@ export function StopAutocomplete({
                   tabIndex={-1}
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => choose(stop)}
-                  className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] transition ${
+                  className={`flex min-h-[44px] lg:min-h-0 w-full items-center justify-between gap-3 px-3 py-2.5 lg:py-2 text-left text-[13.5px] lg:text-[13px] transition active:bg-surface-hover ${
                     idx === activeIdx
                       ? "bg-surface-subtle text-ink"
                       : "text-ink-secondary hover:bg-surface-subtle/60"

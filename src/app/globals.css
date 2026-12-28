@@ -107,6 +107,22 @@
   button,
   a {
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari / iPadOS auto-zoom when focusing inputs on touch devices */
+  @media (pointer: coarse) {
+    input,
+    select {
+      font-size: 16px;
+    }
   }
 
   button:focus-visible,
@@ -256,6 +272,20 @@ html.lenis body {
   border-color: var(--border-line) !important;
 }
 
+@media (max-width: 1023px), (pointer: coarse) {
+  .maplibregl-ctrl-group button {
+    width: 40px !important;
+    height: 40px !important;
+  }
+
+  .maplibregl-popup-close-button {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 18px;
+  }
+}
+
 .maplibregl-ctrl-group button:hover {
   background-color: var(--bg-surface-subtle) !important;
 }
@@ -306,6 +336,31 @@ html.lenis body {
 
 .pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.25rem);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.px-safe {
+  padding-left: max(env(safe-area-inset-left, 0px), 0.75rem);
+  padding-right: max(env(safe-area-inset-right, 0px), 0.75rem);
+}
+
+@media (min-width: 640px) {
+  .px-safe {
+    padding-left: max(env(safe-area-inset-left, 0px), 1.25rem);
+    padding-right: max(env(safe-area-inset-right, 0px), 1.25rem);
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Subtle architectural dot grid for map loading state */
