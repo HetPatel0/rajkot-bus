@@ -304,6 +304,7 @@ export function useLiveRouteBuses(
       setVehicles(prev);
       setStatus(prev.length > 0 ? "live" : "loading");
       setIsStaleData(false);
+      load(false);
     }
 
     const interval = window.setInterval(() => {

@@ -1143,6 +1143,7 @@ export function RajkotBusApp() {
               selection={mapSelection}
               theme={theme}
               lang={lang}
+              visible={isDesktopViewport}
               themeApplyRef={mapThemeApplyRef}
               onSelectStop={(s) => openStop(s.idx)}
               onSelectRoute={openRoute}
