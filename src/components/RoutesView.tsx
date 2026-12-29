@@ -86,8 +86,16 @@ export function RoutesView({
 
   useEffect(() => {
     if (!activeRoute) return;
-    const timer = window.setInterval(() => setSimTick((v) => v + 1), 5000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      setSimTick((v) => v + 1);
+    };
+    const timer = window.setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [activeRoute]);
   const activePattern = useMemo(
     () => (activeRoute ? getMainPattern(dataset, activeRoute, selectedDirection) : null),

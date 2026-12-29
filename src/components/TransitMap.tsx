@@ -2077,12 +2077,9 @@ export function TransitMap({
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const frameIntervalMs = prefersReduced ? 5000 : 66; // ~15 fps continuous glide on WebGL
+    const intervalMs = prefersReduced ? 5000 : 1500;
 
     let lastCount = -1;
-    let lastTickMs = -Infinity;
-    let rafId: number | null = null;
-    let cancelled = false;
 
     const renderFrame = (perfNow: number) => {
       const elapsedMin = (perfNow - basePerfMs) / 60000;
@@ -2117,21 +2114,18 @@ export function TransitMap({
       }
     };
 
-    const tick = (perfNow: number) => {
-      if (cancelled) return;
-      if (document.visibilityState === "visible" && perfNow - lastTickMs >= frameIntervalMs) {
-        lastTickMs = perfNow;
-        renderFrame(perfNow);
-      }
-      rafId = window.requestAnimationFrame(tick);
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      renderFrame(performance.now());
     };
 
     renderFrame(basePerfMs);
-    rafId = window.requestAnimationFrame(tick);
+    const intervalId = window.setInterval(tick, intervalMs);
+    document.addEventListener("visibilitychange", tick);
 
     return () => {
-      cancelled = true;
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, [dataset, selection, mapReady, showSimBuses, visible]);
 
